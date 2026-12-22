@@ -88,16 +88,17 @@ def open_chat(hands, window, who):
         column = find_search_box(hands, window)
         if not column:
             raise hands.Refused("I can't find the search box above the list of chats")
-        # Our own chat has no name to search for, but it is often pinned in the list.
-        rows = _wait_for_rows(hands, window, column, who, 1.3) if own else []
-        if not rows:
-            _search(hands, window, column, "(You)" if own else who)
-            rows = _wait_for_rows(hands, window, column, who, 5)
+        _show_all_chats(hands, window, column)
+        if not own:  # our own chat cannot be found by searching for "(You)", so only look in the list
+            _search(hands, window, column, who)
+        rows = _wait_for_rows(hands, window, column, who, 5)
         if not rows:
             log.info("chat: no match in the list")
             _log_layout(hands, window)
-            raise hands.Refused("Your own chat is not in the list. Ask the owner to pin it" if own else
-                                f"No chat called {who!r} is in the list. Ask the owner how the name is written")
+            raise hands.CannotDo(
+                "I couldn't find your own chat, the one marked (You), in the list of chats. Nothing was sent. "
+                "If you pin it to the top of the list, I can find it." if own else
+                f'I couldn\'t find a chat called "{who}". Nothing was sent. How is the name written in the app?')
         best = [r for r in rows if r[0] == rows[0][0]]
         if len(best) > 1 and ("pick", who.lower()) not in hands.doubted:
             hands.doubted.add(("pick", who.lower()))
@@ -122,7 +123,30 @@ def open_chat(hands, window, who):
     return f"The chat {name!r} is open." if score else "A chat opened, but I can't read its name. Check the picture."
 
 
+def _show_all_chats(hands, window, column):
+    """An old search, a filter such as Favourites, or another page would hide chats."""
+    _focus_search(hands, window, column)
+    pyautogui.hotkey("ctrl", "a")
+    pyautogui.press("backspace")
+    pyautogui.press("esc")  # an empty search shows old searches instead of the chats
+    hands.switch.sleep(0.4)
+    for item in hands.eyes.named_items(window, (0, 0, 0.5, 0.35)):
+        words = item.name.lower().split()
+        in_filters = column[0] - 100 <= item.rect[0] and 0 <= item.rect[1] - column[3] < 100
+        if (item.kind in ("Button", "TabItem", "RadioButton", "ListItem") and in_filters
+                and words[:1] == ["all"] and len(words) <= 3):
+            hands.click_at(_middle(item.rect), window)
+            hands.switch.sleep(0.5)
+            log.info("chat: chose the All filter")
+            return
+
+
 def _search(hands, window, column, text):
+    _focus_search(hands, window, column)
+    hands.type_into(text, window)
+
+
+def _focus_search(hands, window, column):
     hands.click_at(_middle(column), window)
     for _ in range(5):
         hands.switch.sleep(0.2)
@@ -131,9 +155,6 @@ def _search(hands, window, column, text):
             break
     if box and not column[0] - 30 <= _middle(box[2])[0] <= column[2] + 30:
         raise hands.Refused("The search box above the list of chats did not open")
-    pyautogui.hotkey("ctrl", "a")
-    pyautogui.press("backspace")
-    hands.type_into(text, window)
 
 
 def _message_box(hands, window):

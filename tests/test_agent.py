@@ -9,7 +9,7 @@ import pytest
 from PIL import Image
 
 pytest.importorskip("pyautogui", exc_type=Exception)
-from src.actions import Declined, Observation, Refused
+from src.actions import CannotDo, Declined, Observation, Refused
 from src.agent import CHECK, SCHEMA, Agent
 from src.config import load_config
 from src.controls import Control
@@ -143,6 +143,13 @@ def test_result_is_checked_before_it_says_done():
     assert "it did nothing" in ai.checks[0] and "still open" in ai.prompts[1]
     assert run(FakeAI(DONE, verdicts=[False, False]))[0] == "I don't think that worked. It is still open."
     assert "couldn't double-check" in run(FakeAI(DONE, verdicts=[ProviderError("no")]))[0]
+
+
+def test_the_real_problem_is_told():
+    assert run(FakeAI(CLICK), FakeHands(CannotDo("I couldn't find it.")))[0] == "I couldn't find it."
+    bad = {"reason": "x", "action": "send_message", "name": "Asha", "risk": "low"}
+    reply, _ = run(FakeAI(CLICK, bad, bad), FakeHands(Refused("The box is missing")))
+    assert reply == "I got stuck, so I stopped. The box is missing."
 
 
 def test_failed_step_is_shown_to_the_checker():

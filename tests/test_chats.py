@@ -3,7 +3,7 @@ import pytest
 
 pytest.importorskip("pyautogui", exc_type=Exception)
 from src import chats
-from src.actions import Hands, Observation, Refused
+from src.actions import CannotDo, Hands, Observation, Refused
 from src.config import load_config
 from src.controls import Control
 from src.safety import Blocklist, StopSwitch, match_chat
@@ -20,16 +20,20 @@ class FakeApp:
         self.people, self.opened, self.hint = people, opened, hint
         self.focus_on, self.typed, self.sent, self.clicks = "message", {"search": "", "message": ""}, [], []
         self.search_works = self.header = True
+        self.filter, self.old_message = "All", ""
 
     # what Windows would say
     def rows(self):
-        found = [p for p in self.people if self.typed["search"].lower() in p.lower() or "(You)" in p]
+        found = [p for p in self.people if self.typed["search"].lower() in p.lower() + p.replace(" ", "") and self.filter in ("All", p)]
         return [(p, (40, 140 + 60 * i, 240, 190 + 60 * i)) for i, p in enumerate(found)]
 
     def named_items(self, window, area):
         items = [("Edit", "Search", INSIDE), ("Edit", "Type a message", BOX), ("Button", "Voice call", (900, 30, 940, 60))]
         if self.search_works:
             items.append(("Edit", "Search or start a new chat", SEARCH))
+        if self.old_message and self.typed["search"]:
+            items += [("Text", "Messages", (60, 400, 200, 420)), ("DataItem", self.old_message, (40, 430, 240, 480))]
+        items += [("Button", "All", (50, 122, 80, 138)), ("Button", "Favourites", (90, 122, 150, 138))]
         for name, (left, top, right, bottom) in self.rows():
             items += [("DataItem", f"{name} Yesterday Okay", (left, top, right, bottom)),
                       ("Text", name, (left + 40, top + 5, right - 60, top + 25))]
@@ -62,6 +66,8 @@ class FakeApp:
         for place, rect in (("search", SEARCH), ("message", BOX)):
             if rect[0] <= point[0] <= rect[2] and rect[1] <= point[1] <= rect[3]:
                 self.focus_on = place
+        if point == (65, 130):
+            self.filter = "All"
         for name, rect in self.rows():
             if rect[0] <= point[0] <= rect[2] and rect[1] <= point[1] <= rect[3]:
                 self.opened, self.focus_on = name, "message"
@@ -121,6 +127,28 @@ def test_own_chat(use, opened, name, goal):
     assert app.sent == [("+00 12345 67890 (You)", "hello")] and "CHECK FIRST" not in hands.asked[0]
 
 
+def test_own_chat_behind_a_filter_and_an_old_search(use):
+    app = FakeApp("Ravi", "+00 12345 67890 (You)")
+    app.filter, app.typed["search"] = "Ravi", "old search"
+    use(app, "send hello to my own chat").do(action="send_message", name="my own chat", text="hello")
+    assert app.sent == [("+00 12345 67890 (You)", "hello")]
+
+
+def test_no_own_chat_is_said_plainly(use):
+    app = FakeApp("Ravi")
+    with pytest.raises(CannotDo, match="couldn't find your own chat.*Nothing was sent"):
+        use(app, "send hello to my own chat").do(action="send_message", name="my own chat", text="hello")
+    assert app.opened == "Ravi" and app.typed["message"] == ""
+
+
+def test_old_message_is_not_a_person(use):
+    app = FakeApp("Ravi")
+    app.old_message = "Asha is coming"
+    with pytest.raises(CannotDo):
+        use(app, "send hello to Asha").do(action="open_chat", name="Asha")
+    assert app.opened == "Ravi"
+
+
 def test_two_people_with_the_name(use):
     app = FakeApp("Asha Home", "Asha Work")
     hands = use(app, "send hello to Asha")
@@ -132,7 +160,7 @@ def test_two_people_with_the_name(use):
 
 def test_nobody_with_that_name(use):
     app = FakeApp("Ravi", "Meena")
-    with pytest.raises(Refused, match="No chat called 'Asha'"):
+    with pytest.raises(Refused, match='find a chat called "Asha"'):
         use(app, "send hello to Asha").do(action="send_message", name="Asha", text="hello")
     assert app.typed["message"] == "" and app.opened == "Ravi"
 

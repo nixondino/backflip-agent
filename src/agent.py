@@ -9,7 +9,7 @@ os.environ["LANGCHAIN_TRACING_V2"] = "false"
 from langgraph.graph import END, START, StateGraph
 
 from . import screen
-from .actions import BROWSERS, BadAction, Declined, Observation, Refused, validate
+from .actions import BROWSERS, BadAction, CannotDo, Declined, Observation, Refused, validate
 from .providers.base import ProviderError
 
 log = logging.getLogger("backflip")
@@ -214,6 +214,8 @@ class Agent:
         if isinstance(problem, Repeated):
             return {"reply": "I got stuck, because I kept coming back to a step that changed nothing. "
                              "Could you tell me more exactly what to do?"}
+        if steps and " NOT DONE: " in steps[-1]:  # say what really went wrong
+            return {"reply": f"I got stuck, so I stopped. {steps[-1].split(' NOT DONE: ', 1)[1]}"}
         return {"reply": "I got two unusable answers from the AI in a row, so I stopped. Please try again."}
 
     def _act(self, state):
@@ -261,6 +263,9 @@ class Agent:
                 step += f" {note}" if note else ""
         except Declined:
             return {"reply": "You said no, so I stopped there."}
+        except CannotDo as reason:
+            log.info("agent: cannot do it: %s", reason)
+            return {"reply": str(reason)}
         except Refused as reason:
             log.info("agent: refused: %s", reason)
             failures = state["failures"] + 1

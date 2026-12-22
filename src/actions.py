@@ -31,6 +31,10 @@ class Refused(Exception):
     """The safety rules or the user said no."""
 
 
+class CannotDo(Refused):
+    """Trying again would not help, so the user is told in these words."""
+
+
 class Declined(Refused):
     """The user answered No in the confirm popup."""
 
@@ -118,7 +122,8 @@ def validate(action, seen, apps):
         need(isinstance(action.get("name"), str) and action["name"].strip(), "name is missing: who is the chat with?")
         need(len(action["name"]) <= 60, "name is too long")
         if kind == "send_message":
-            need(isinstance(action.get("text"), str) and action["text"].strip(), "text is missing")
+            need(isinstance(action.get("text"), str) and action["text"].strip(),
+                 "send_message also needs text: the words of the message")
             need(len(action["text"]) <= 5000, "text is too long")
     elif kind == "find_file":
         need(isinstance(action.get("name"), str) and action["name"].strip(), "name is missing")
@@ -183,7 +188,7 @@ class Hands:
         self._keyboard, self._mouse = keyboard.Controller(), mouse.Controller()
 
     # ---- used by chats.py ----
-    Refused, Declined = Refused, Declined
+    Refused, CannotDo, Declined = Refused, CannotDo, Declined
 
     def look(self):
         return Observation(self._allowed_window())
