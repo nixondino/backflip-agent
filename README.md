@@ -14,11 +14,11 @@ API keys go in the `.env` file that `setup.bat` creates. Open it with Notepad an
 
 ## Use it
 
-Type a command, such as "Open Notepad and write a shopping list", and press Enter. Or hold `Ctrl+Alt+Space` while you say it, in English or Tamil. It shows what it heard and starts after 3 seconds, unless you press Cancel or Edit.
+Type a command, such as "Open Notepad and write a shopping list", and press Enter. Or hold `Ctrl+Alt+Space` while you say it, in English or Tamil. It shows what it understood and starts after 4 seconds, unless you press Cancel or Edit. If it isn't sure, it waits for you to press Run.
 
 Backflip shrinks to the taskbar while it works and comes back with the result. `Ctrl+Alt+Q` stops it at any time.
 
-While it works, Backflip sends Google (or Groq, when Gemini's free limit runs out) your command, a picture of the active window, its title and the names of its buttons. On the free tier, Google may use that to improve its products. Apps on the blocked list are never captured. The microphone is only on while you hold the keys, and the recording goes to Groq to be turned into text.
+While it works, Backflip sends Google (or Groq, when Gemini's free limit runs out) your command, a picture of the active window, its title and the names of its buttons. On the free tier, Google may use that to improve its products. Apps on the blocked list are never captured. The microphone is only on while you hold the keys, and the recording goes to Google to be understood, or to Groq as the backup. To send recordings only to Groq, set `voice: engine` to `groq` in `config.yaml`.
 
 ## Test it
 

@@ -86,17 +86,19 @@ class Backflip:
             return "I didn't hear anything. Hold the keys down while you speak."
         self.app.set_active("Working out what you said")
         keys_present()
-        self.usage.count("Groq voice")
-        text = voice.to_text(sound, self.config["voice"], self.switch)
+        if not self.provider:
+            self.provider = make_provider(self.config, self.usage.count, self.app.say)
+        gemini = next((p for p in self.provider.providers if hasattr(p, "listen")), None)
+        heard = voice.understand(sound, self.config["voice"], self.switch, gemini, self.usage.count)
         self.app.set_note(self.usage.text())
-        if not text:
+        if not heard.words:
             return "I couldn't make out any words. Please try again."
-        self.app.say(f"You said: {text}")
+        self.app.say(f"You said: {heard.words}")
         self.app.set_active("Check what I heard  ·  Ctrl+Alt+Q cancels")
-        choice = self.app.show_heard(text, self.config["voice"]["run_after_seconds"], self.switch)
+        choice = self.app.show_heard(heard, self.config["voice"]["run_after_seconds"], self.switch)
         if choice != "run":
             return "OK, I won't run that." if choice == "cancel" else "Change the words, then press Enter."
-        return self._work_on(text)
+        return self._work_on(heard.goal)
 
     def _work_on(self, goal):
         self.app.set_active("Getting ready  ·  Ctrl+Alt+Q stops")

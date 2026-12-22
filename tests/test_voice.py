@@ -17,7 +17,7 @@ from src.providers import ProviderError
 from src.safety import Stopped, StopSwitch
 
 LOUD = array.array("h", [0, 9000, -9000, 0] * 4000).tobytes()  # one second
-SETTINGS = {"model": "whisper", "languages": ["en"], "hint": "நோட்பேட்"}
+SETTINGS = {"model": "whisper", "languages": ["en"], "engine": "gemini"}
 
 
 class FakeMicrophone:
@@ -74,13 +74,13 @@ def test_upload(monkeypatch):
     server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.handle_request, daemon=True).start()
     monkeypatch.setattr(voice, "URL", f"http://127.0.0.1:{server.server_port}/")
-    assert voice.to_text(LOUD, SETTINGS, StopSwitch()) == "open notepad"
+    assert voice.to_text(LOUD, SETTINGS, StopSwitch()) == ("open notepad", "en")
     assert got["auth"] == "Bearer groq-key"
     # Read the upload back with Python's own reader, to be sure that it is well formed.
     from email.parser import BytesParser
     parts = BytesParser().parsebytes(b"Content-Type: " + got["type"].encode() + b"\r\n\r\n" + got["body"]).get_payload()
     found = {p.get_param("name", header="content-disposition"): p.get_payload(decode=True) for p in parts}
-    assert found["prompt"].decode() == "நோட்பேட்" and found["model"] == b"whisper" and found["language"] == b"en"
+    assert found["model"] == b"whisper" and found["language"] == b"en"
     with wave.open(io.BytesIO(found["file"])) as sound:
         assert (sound.getframerate(), sound.getnchannels(), sound.readframes(99999)) == (16000, 1, LOUD)
 
@@ -95,7 +95,7 @@ def test_english_or_tamil(monkeypatch, heard, tries):
         return 200, {"text": "நோட்பேட் திற", "language": "Tamil" if fields.get("language") else heard}
 
     settings = {**SETTINGS, "languages": ["en", "ta"]}
-    assert voice.to_text(LOUD, settings, StopSwitch(), upload) == "நோட்பேட் திற"
+    assert voice.to_text(LOUD, settings, StopSwitch(), upload)[0] == "நோட்பேட் திற"
     assert asked == [None, "ta"][:tries]
 
 
@@ -139,17 +139,51 @@ def words(window):
     return found
 
 
-@pytest.mark.parametrize("choice", ["wait", "Cancel", "Edit"])
-def test_hold_speak_and_run(backflip, monkeypatch, choice):
+MIXED = {"heard": "Notepad open பண்ணு", "command": "Open Notepad", "clear": True}
+
+
+class FakeGemini:
+    def __init__(self, answer):
+        self.answer = answer
+
+    def listen(self, system, wav, schema, switch):
+        assert wav[:4] == b"RIFF"
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
+
+
+def test_understands_mixed_speech(monkeypatch):
+    heard = voice.understand(LOUD, SETTINGS, StopSwitch(), FakeGemini(MIXED))
+    assert heard.clear and heard.goal.startswith("Open Notepad\n") and "பண்ணு" in heard.goal
+    same = voice.understand(LOUD, SETTINGS, StopSwitch(), FakeGemini({**MIXED, "heard": "open notepad."}))
+    assert same.goal == "Open Notepad"
+    assert not voice.understand(LOUD, SETTINGS, StopSwitch(), FakeGemini({"heard": "", "command": "", "clear": True})).words
+
+
+@pytest.mark.parametrize("language,clear", [("english", True), ("tamil", False)])
+def test_groq_takes_over_and_tamil_needs_an_ok(monkeypatch, language, clear):
+    monkeypatch.setattr(voice, "to_text", lambda sound, settings, switch: ("open notepad", language))
+    counted = []
+    for gemini in (FakeGemini(ProviderError("limit")), FakeGemini(ValueError("not JSON")), None):
+        heard = voice.understand(LOUD, SETTINGS, StopSwitch(), gemini, counted.append)
+        assert (heard.command, heard.clear) == ("open notepad", clear)
+    assert counted == ["Groq voice"] * 3
+
+
+@pytest.mark.parametrize("clear,choice,runs", [(True, "wait", True), (True, "Cancel", False), (True, "Edit", False),
+                                               (False, "Run", True), (False, "Cancel", False)])
+def test_hold_speak_and_run(backflip, monkeypatch, clear, choice, runs):
     ran = []
-    monkeypatch.setattr(voice, "_open_microphone", FakeMicrophone)
+    monkeypatch.setattr(backflip, "provider", type("P", (), {"providers": [FakeGemini({**MIXED, "clear": clear})]})())
     monkeypatch.setattr(voice, "record", lambda let_go, switch: let_go.wait(3) and LOUD)
-    monkeypatch.setattr(voice, "to_text", lambda sound, settings, switch: "Open Notepad")
     monkeypatch.setattr(backflip, "_work_on", lambda goal: ran.append(goal) or "Backflip: Notepad is open")
     card, keys = backflip.app.card, Controller()
     with keys.pressed(Key.ctrl), keys.pressed(Key.alt), keys.pressed(Key.space):
         assert pump(backflip, lambda: "Listening" in backflip.app.banner_text.cget("text"))
-    assert pump(backflip, lambda: card.window and "Open Notepad" in words(card.window))
+    assert pump(backflip, lambda: card.window and any("Open Notepad" in w and "பண்ணு" in w for w in words(card.window)))
+    if not clear:
+        assert not pump(backflip, lambda: ran, 1)  # it waits for an answer
     if choice != "wait":
         def find(window):
             for child in window.winfo_children():
@@ -160,8 +194,8 @@ def test_hold_speak_and_run(backflip, monkeypatch, choice):
         find(card.window).invoke()
     assert pump(backflip, lambda: not backflip.worker.is_alive())
     pump(backflip, lambda: False, 0.2)
-    assert ran == (["Open Notepad"] if choice == "wait" else [])
-    if choice == "wait":
+    assert bool(ran) is runs
+    if runs:
         assert "Notepad is open" in words(card.window)
     if choice == "Edit":
         assert backflip.app.entry.get() == "Open Notepad"
@@ -170,7 +204,7 @@ def test_hold_speak_and_run(backflip, monkeypatch, choice):
 
 def test_silence_is_not_sent(backflip, monkeypatch):
     monkeypatch.setattr(voice, "record", lambda let_go, switch: b"")
-    monkeypatch.setattr(voice, "to_text", lambda *a: pytest.fail("sent silence"))
+    monkeypatch.setattr(voice, "understand", lambda *a: pytest.fail("sent silence"))
     backflip.on_talk(True)
     backflip.on_talk(False)
     assert pump(backflip, lambda: backflip.app.card.window)

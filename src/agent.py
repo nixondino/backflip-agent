@@ -51,7 +51,7 @@ How to work:
 - If a step is marked as changing nothing or not done, try a different way. Do not repeat it.
 - Do not type into a document that already has text unless the owner asked for that. If a text box is marked "has text", make a new page first (ctrl+n in Notepad).
 - Do not save, close, send or change anything the owner did not ask for.
-- Use ask_user when the goal is unclear or you are stuck.
+- Use ask_user when the goal is unclear, sounds misheard or makes no sense, or when you are stuck. Do not guess.
 - Use done as soon as the goal is reached, and never claim something you cannot see.
 
 Safety:

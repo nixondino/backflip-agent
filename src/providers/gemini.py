@@ -41,6 +41,14 @@ class Gemini(Provider):
             image.save(data, "JPEG", quality=80)
             parts.append({"inlineData": {"mimeType": "image/jpeg",
                                          "data": base64.b64encode(data.getvalue()).decode()}})
+        return self._ask(system, parts, schema, switch)
+
+    def listen(self, system, wav, schema, switch):
+        """Like decide, but for a sound recording."""
+        sound = {"mimeType": "audio/wav", "data": base64.b64encode(wav).decode()}
+        return self._ask(system, [{"inlineData": sound}], schema, switch)
+
+    def _ask(self, system, parts, schema, switch):
         body = {
             "systemInstruction": {"parts": [{"text": system}]},
             "contents": [{"role": "user", "parts": parts}],

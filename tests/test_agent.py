@@ -173,6 +173,14 @@ def test_gemini_request_and_answer(ask_gemini):
     assert body["contents"][0]["parts"][1]["inlineData"]["mimeType"] == "image/jpeg"
 
 
+def test_gemini_listens(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    bodies = []
+    ai = gemini.Gemini(["first"], post=lambda url, body, headers: bodies.append(body) or good({"heard": "hi"}))
+    assert ai.listen("rules", b"RIFF", SCHEMA, StopSwitch()) == {"heard": "hi"}
+    assert bodies[0]["contents"][0]["parts"] == [{"inlineData": {"mimeType": "audio/wav", "data": "UklGRg=="}}]
+
+
 def test_gemini_limits(ask_gemini):
     assert ask_gemini(limit("PerDay"), good(DONE)) == DONE
     assert "/second:" in ask_gemini.calls[1][0]

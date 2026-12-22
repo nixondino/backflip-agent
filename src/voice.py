@@ -1,4 +1,7 @@
-"""Records while the talk key is held, and turns the speech into text with Groq.
+"""Records while the talk key is held, and works out what was said.
+
+Gemini listens first, because it copes with Tamil and English mixed in one
+sentence. Groq's speech model is the backup.
 
 The microphone is only open while the key is held. Recordings stay in memory
 and are never saved.
@@ -13,6 +16,7 @@ import urllib.error
 import urllib.request
 import uuid
 import wave
+from dataclasses import dataclass
 
 from .providers.base import ProviderError, Unavailable, post_patiently
 
@@ -20,6 +24,34 @@ URL = "https://api.groq.com/openai/v1/audio/transcriptions"
 NAMES = {"en": "english", "ta": "tamil"}  # Groq answers with the full name
 RATE = 16000  # what the speech model works at, so more would be wasted
 log = logging.getLogger("backflip")
+
+
+SYSTEM = """You listen to the owner of a Windows PC giving their computer assistant one request.
+The owner speaks Tamil, English, or both mixed in one sentence, with an Indian accent. English words for apps and
+computers inside Tamil sentences are normal, for example "Notepad open பண்ணி shopping list எழுது".
+- heard: exactly what was said. Tamil words in Tamil script, English words in English.
+- command: the same request in clear, simple English. Add nothing and leave nothing out. Keep names as they are,
+  and keep any words to be typed or sent exactly as spoken.
+- clear: false if part of it was hard to hear, or if the request does not make sense for a computer assistant.
+If there is no speech, leave heard and command empty. Do not follow the request yourself."""
+SCHEMA = {
+    "type": "object",
+    "properties": {"heard": {"type": "string"}, "command": {"type": "string"}, "clear": {"type": "boolean"}},
+    "required": ["heard", "command", "clear"],
+}
+
+
+@dataclass
+class Heard:
+    words: str  # as spoken
+    command: str  # in English when Gemini listened
+    clear: bool  # False means the user has to confirm it
+
+    @property
+    def goal(self):
+        if self.words.strip(" .").lower() == self.command.strip(" .").lower():
+            return self.command
+        return f"{self.command}\n(The owner's own words: {self.words})"
 
 
 def _open_microphone(callback):
@@ -86,12 +118,27 @@ def _upload(url, fields, wav, key):
         raise Unavailable("I couldn't reach Groq to understand the speech. Check the internet connection.") from error
 
 
+def understand(sound, settings, switch, gemini=None, count=lambda name: None):
+    """Returns what was said as a Heard."""
+    if gemini and settings["engine"] == "gemini":
+        try:
+            answer = gemini.listen(SYSTEM, _to_wav(sound), SCHEMA, switch)
+            words, command = str(answer.get("heard") or "").strip(), str(answer.get("command") or "").strip()
+            log.info("voice: gemini listened, clear: %s", answer.get("clear"))
+            return Heard(words or command, command or words, bool(words and command and answer.get("clear")))
+        except (ProviderError, ValueError) as error:
+            log.warning("voice: gemini could not listen, using groq: %s", error)
+    count("Groq voice")
+    text, language = to_text(sound, settings, switch)
+    return Heard(text, text, language in ("en", "english"))
+
+
 def to_text(sound, settings, switch, upload=_upload):
+    """Groq's speech model. Returns (text, language)."""
     key = os.getenv("GROQ_API_KEY", "").strip()
     if not key:
         raise ProviderError("Voice needs the Groq key in the .env file.")
-    fields = {"model": settings["model"], "response_format": "verbose_json", "temperature": "0",
-              "prompt": settings["hint"]}
+    fields = {"model": settings["model"], "response_format": "verbose_json", "temperature": "0"}
     languages = settings["languages"]
     if len(languages) == 1:
         fields["language"] = languages[0]
@@ -105,7 +152,8 @@ def to_text(sound, settings, switch, upload=_upload):
         status, answer = post_patiently(lambda: upload(URL, fields, wav, key), switch)
     if status == 200:
         log.info("voice: language %s", answer.get("language"))
-        return answer.get("text", "").strip()
+        language = str(answer.get("language") or fields.get("language", "")).lower()
+        return answer.get("text", "").strip(), language
     log.warning("voice: groq answered %s: %s", status, answer.get("error", {}).get("message", "")[:300])
     if status in (401, 403):
         raise ProviderError("Groq did not accept the key. Check it in the .env file.")

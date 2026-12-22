@@ -123,21 +123,30 @@ class App:
     def draw(self, rect, shape, text):
         self.run_on_ui(overlay.draw, self.root, rect, shape, text, FONT)
 
-    def show_heard(self, text, seconds, switch):
-        """Shows what was heard. Returns "run", "cancel" or "edit"."""
-        answer, answered = ["run"], threading.Event()
+    def show_heard(self, heard, seconds, switch):
+        """Shows what was heard. Returns "run", "cancel" or "edit".
 
-        def choose(edit):
-            answer[0] = "edit" if edit else "cancel"
+        When it was clear, no answer means "run". When it was not, it means "cancel".
+        """
+        answer, answered = ["run" if heard.clear else "cancel"], threading.Event()
+        text = heard.command
+
+        def choose(choice):
+            answer[0] = choice
             answered.set()
-            if edit:
+            if choice == "edit":
                 self._bring_back()
                 self.entry.delete(0, "end")
                 self.entry.insert(0, text)
                 self.entry.focus_force()
 
-        self.run_on_ui(self.card.show, f"I heard this, and will start in {seconds} seconds", text,
-                       [("Cancel", lambda: choose(False)), ("Edit", lambda: choose(True))])
+        title = f"I'll do this in {seconds} seconds" if heard.clear else "I'm not sure I understood. Is this right?"
+        shown = text if heard.words == text else f"{text}\n\nYou said: {heard.words}"
+        buttons = [("Cancel", lambda: choose("cancel")), ("Edit", lambda: choose("edit")),
+                   ("Run", lambda: choose("run"))]
+        self.run_on_ui(self.card.show, title, shown, buttons)
+        if not heard.clear:
+            seconds = 60
         try:
             for _ in range(int(seconds * 10)):
                 switch.sleep(0.1)

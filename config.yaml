@@ -17,10 +17,10 @@ ai:
     models: [qwen/qwen3.8-27b]
 
 voice:
-  model: whisper-large-v3         # about 100 free uses a day. The turbo version is faster but less accurate
-  languages: [en, ta]             # English and Tamil. It works out which one you spoke
-  run_after_seconds: 3            # time to cancel after it shows what it heard
-  hint: "Open Notepad. நோட்பேட் திற. WhatsApp, Google, Calculator, Roblox Studio."
+  engine: gemini                  # understands Tamil and English mixed. "groq" sends recordings to Groq only
+  model: whisper-large-v3         # Groq's speech model, used as the backup
+  languages: [en, ta]             # for the backup: English and Tamil
+  run_after_seconds: 4            # time to cancel after it shows what it heard
 
 # Apps it may open. A name like "whatsapp:" opens the installed app.
 apps:
