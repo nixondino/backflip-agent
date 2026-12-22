@@ -44,7 +44,7 @@ Status: phase 1 works on Windows. Phase 2 works too. Phases 3 and 4 work in firs
 | Hotkeys | `pynput` | Global stop key and push-to-talk |
 | Microphone | `sounddevice` | Records voice clips |
 | Screen reading and decisions | Gemini Flash-Lite, `gemini-3.5-flash-lite` | Free tier, accepts images. Flash is smarter but its free limit is too low for daily use |
-| Speech to text | Groq `whisper-large-v3-turbo` | Fast, free tier |
+| Speech to text | Groq `whisper-large-v3` | Free tier. More accurate than turbo, for English and Tamil |
 | Backup vision model | Groq `qwen/qwen3.8-27b` | Used when Gemini hits its limit |
 | Window, pop-up, drawing | `tkinter` | Included with Python, low memory. Drawing uses a see-through window that clicks pass through |
 | Agent workflow | `langgraph` | Runs the loop in section 4 as clear steps, and can pause to ask me |

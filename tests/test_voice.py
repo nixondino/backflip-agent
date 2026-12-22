@@ -17,7 +17,7 @@ from src.providers import ProviderError
 from src.safety import Stopped, StopSwitch
 
 LOUD = array.array("h", [0, 9000, -9000, 0] * 4000).tobytes()  # one second
-SETTINGS = {"model": "whisper", "language": "en", "hint": "Notepad"}
+SETTINGS = {"model": "whisper", "languages": ["en"], "hint": "நோட்பேட்"}
 
 
 class FakeMicrophone:
@@ -80,9 +80,23 @@ def test_upload(monkeypatch):
     from email.parser import BytesParser
     parts = BytesParser().parsebytes(b"Content-Type: " + got["type"].encode() + b"\r\n\r\n" + got["body"]).get_payload()
     found = {p.get_param("name", header="content-disposition"): p.get_payload(decode=True) for p in parts}
-    assert found["model"] == b"whisper" and found["language"] == b"en"
+    assert found["prompt"].decode() == "நோட்பேட்" and found["model"] == b"whisper" and found["language"] == b"en"
     with wave.open(io.BytesIO(found["file"])) as sound:
         assert (sound.getframerate(), sound.getnchannels(), sound.readframes(99999)) == (16000, 1, LOUD)
+
+
+@pytest.mark.parametrize("heard,tries", [("English", 1), ("Tamil", 1), ("ta", 1), ("Malayalam", 2)])
+def test_english_or_tamil(monkeypatch, heard, tries):
+    monkeypatch.setenv("GROQ_API_KEY", "k")
+    asked = []
+
+    def upload(url, fields, wav, key):
+        asked.append(fields.get("language"))
+        return 200, {"text": "நோட்பேட் திற", "language": "Tamil" if fields.get("language") else heard}
+
+    settings = {**SETTINGS, "languages": ["en", "ta"]}
+    assert voice.to_text(LOUD, settings, StopSwitch(), upload) == "நோட்பேட் திற"
+    assert asked == [None, "ta"][:tries]
 
 
 def test_voice_problems(monkeypatch):

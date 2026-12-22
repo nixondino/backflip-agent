@@ -17,6 +17,7 @@ import wave
 from .providers.base import ProviderError, Unavailable, post_patiently
 
 URL = "https://api.groq.com/openai/v1/audio/transcriptions"
+NAMES = {"en": "english", "ta": "tamil"}  # Groq answers with the full name
 RATE = 16000  # what the speech model works at, so more would be wasted
 log = logging.getLogger("backflip")
 
@@ -89,13 +90,21 @@ def to_text(sound, settings, switch, upload=_upload):
     key = os.getenv("GROQ_API_KEY", "").strip()
     if not key:
         raise ProviderError("Voice needs the Groq key in the .env file.")
-    fields = {"model": settings["model"], "response_format": "json", "temperature": "0",
+    fields = {"model": settings["model"], "response_format": "verbose_json", "temperature": "0",
               "prompt": settings["hint"]}
-    if settings["language"]:
-        fields["language"] = settings["language"]
+    languages = settings["languages"]
+    if len(languages) == 1:
+        fields["language"] = languages[0]
     wav = _to_wav(sound)
     status, answer = post_patiently(lambda: upload(URL, fields, wav, key), switch)
+    heard = str(answer.get("language", "")).lower()
+    if status == 200 and len(languages) > 1 and heard and not any(heard in (c, NAMES.get(c)) for c in languages):
+        # Short commands can be mistaken for a similar language, such as Malayalam for Tamil.
+        fields["language"] = next((c for c in languages if c != "en"), languages[0])
+        log.info("voice: heard %s, so trying again as %s", heard, fields["language"])
+        status, answer = post_patiently(lambda: upload(URL, fields, wav, key), switch)
     if status == 200:
+        log.info("voice: language %s", answer.get("language"))
         return answer.get("text", "").strip()
     log.warning("voice: groq answered %s: %s", status, answer.get("error", {}).get("message", "")[:300])
     if status in (401, 403):

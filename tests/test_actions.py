@@ -120,6 +120,14 @@ def test_typed_line_breaks(desk):
     assert desk.text.get("1.0", "end-1c") == "Milk\nEggs\nBread"
 
 
+def test_typing_tamil(desk, monkeypatch):
+    """Tk on Linux cannot receive Tamil keys, so this checks what is sent instead."""
+    sent = []
+    monkeypatch.setattr(desk._keyboard, "type", sent.append)
+    desk.perform({"action": "type_text", "text": "பால், முட்டை"}, desk.seen)
+    assert "".join(sent) == "பால், முட்டை"
+
+
 def test_draw(desk):
     drawn = []
     desk.draw = lambda *args: drawn.append(args)

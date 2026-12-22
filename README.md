@@ -14,7 +14,7 @@ API keys go in the `.env` file that `setup.bat` creates. Open it with Notepad an
 
 ## Use it
 
-Type a command, such as "Open Notepad and write a shopping list", and press Enter. Or hold `Ctrl+Alt+Space` while you say it. It shows what it heard and starts after 3 seconds, unless you press Cancel or Edit.
+Type a command, such as "Open Notepad and write a shopping list", and press Enter. Or hold `Ctrl+Alt+Space` while you say it, in English or Tamil. It shows what it heard and starts after 3 seconds, unless you press Cancel or Edit.
 
 Backflip shrinks to the taskbar while it works and comes back with the result. `Ctrl+Alt+Q` stops it at any time.
 
