@@ -14,17 +14,18 @@ from .actions import BadAction, Declined, Observation, Refused, validate
 log = logging.getLogger("backflip")
 
 KINDS = ["click", "double_click", "right_click", "type_text", "press_keys", "scroll", "open_app",
-         "wait", "ask_user", "done"]
+         "wait", "draw", "ask_user", "done"]
 SCHEMA = {
     "type": "object",
     "properties": {
         "reason": {"type": "string", "description": "One short sentence for the user about this step"},
         "action": {"type": "string", "enum": KINDS},
-        "control_id": {"type": "integer", "description": "For clicks: the number of a listed control"},
+        "control_id": {"type": "integer", "description": "For clicks and draw: the number of a listed control"},
         "x": {"type": "number", "description": "For clicks with no matching control: 0 is left, 1000 is right"},
         "y": {"type": "number", "description": "For clicks with no matching control: 0 is top, 1000 is bottom"},
-        "text": {"type": "string", "description": "For type_text"},
+        "text": {"type": "string", "description": "For type_text, with real line breaks between lines. For draw: a short label"},
         "keys": {"type": "string", "description": "For press_keys, such as ctrl+n or enter"},
+        "shape": {"type": "string", "enum": ["circle", "box", "arrow"], "description": "For draw"},
         "direction": {"type": "string", "enum": ["up", "down", "left", "right"]},
         "amount": {"type": "integer", "description": "For scroll: 1 to 20"},
         "name": {"type": "string", "description": "For open_app: a name from the app list"},
@@ -43,6 +44,8 @@ How to work:
 - Only these apps can be opened with open_app: {apps}. The browser opens on Google.
 - To click, use control_id when a listed control fits. Use x and y only when none does.
 - Prefer the keyboard when it does several clicks at once, such as typing 12*3= in Calculator.
+- Write lists with one item per line.
+- When the owner asks where something is or how to do it, use draw to mark it on the screen, then done with the answer.
 - Click a text box before typing in it. Check the picture to see whether the last step worked.
 - If a step is marked as changing nothing or not done, try a different way. Do not repeat it.
 - Do not type into a document that already has text unless the owner asked for that. If a text box is marked "has text", make a new page first (ctrl+n in Notepad).
@@ -199,7 +202,7 @@ class Agent:
 
 def _summary(action, seen):
     kind = action["action"]
-    if "click" in kind:
+    if "click" in kind or kind == "draw":
         target = seen and seen.control(action.get("control_id"))
         where = f"{target.kind} {target.name!r}" if target else f"x={action.get('x')} y={action.get('y')}"
         return f"{kind} on {where}."

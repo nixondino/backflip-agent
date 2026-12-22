@@ -36,6 +36,8 @@ if ON_WINDOWS:
         (user32.GetAncestor, w.HWND, [w.HWND, w.UINT]),
         (user32.WindowFromPoint, w.HWND, [w.POINT]),
         (user32.EnumWindows, w.BOOL, [ENUM, w.LPARAM]),
+        (user32.GetWindowLongW, ctypes.c_long, [w.HWND, ctypes.c_int]),
+        (user32.SetWindowLongW, ctypes.c_long, [w.HWND, ctypes.c_int, ctypes.c_long]),
         (user32.SetWindowDisplayAffinity, w.BOOL, [w.HWND, w.DWORD]),
         (kernel32.OpenProcess, w.HANDLE, [w.DWORD, w.BOOL, w.DWORD]),
         (kernel32.QueryFullProcessImageNameW, w.BOOL,
@@ -124,8 +126,15 @@ def focus(window):
     user32.SetForegroundWindow(window.hwnd)
 
 
-def hide_from_screenshots(tk_window):
-    """Keeps our own pop-ups out of the pictures the agent takes."""
-    if ON_WINDOWS:
-        tk_window.update_idletasks()
-        user32.SetWindowDisplayAffinity(user32.GetAncestor(tk_window.winfo_id(), 2), 0x11)
+def float_over(tk_window, click_through=False):
+    """For our own pop-ups: they never become the active window, and they stay
+    out of the pictures the agent takes."""
+    if not ON_WINDOWS:
+        return
+    tk_window.update_idletasks()
+    hwnd = user32.GetAncestor(tk_window.winfo_id(), 2)
+    style = user32.GetWindowLongW(hwnd, -20) | 0x08000000 | 0x80  # no activate, no taskbar button
+    if click_through:
+        style |= 0x80000 | 0x20  # layered, and invisible to the mouse
+    user32.SetWindowLongW(hwnd, -20, style)
+    user32.SetWindowDisplayAffinity(hwnd, 0x11)

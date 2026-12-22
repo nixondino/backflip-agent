@@ -2,6 +2,7 @@
 
 hotkeys:
   stop: "<ctrl>+<alt>+q"
+  talk: "<ctrl>+<alt>+<space>"   # hold it while you speak
 
 ai:
   providers: [gemini, groq]   # the second is the backup
@@ -14,6 +15,12 @@ ai:
   groq:
     # About 100 free requests a day. Your own limits: https://console.groq.com/settings/limits
     models: [qwen/qwen3.8-27b]
+
+voice:
+  model: whisper-large-v3-turbo   # about 100 free uses a day
+  language: en                    # "" lets it work out the language by itself
+  run_after_seconds: 3            # time to cancel after it shows what it heard
+  hint: "Commands for a computer assistant. Notepad, WhatsApp, Google, Calculator, Roblox Studio."
 
 # Apps it may open. A name like "whatsapp:" opens the installed app.
 apps:

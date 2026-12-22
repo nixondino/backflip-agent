@@ -114,6 +114,23 @@ def test_type_and_keys(desk):
     assert desk.text.get("1.0", "end-1c") == "Hello, World! 4"
 
 
+def test_typed_line_breaks(desk):
+    desk.perform({"action": "type_text", "text": "Milk\nEggs\nBread"}, desk.seen)
+    update(desk.root)
+    assert desk.text.get("1.0", "end-1c") == "Milk\nEggs\nBread"
+
+
+def test_draw(desk):
+    drawn = []
+    desk.draw = lambda *args: drawn.append(args)
+    desk.perform({"action": "draw", "control_id": 1, "shape": "arrow", "text": "Here"}, desk.seen)
+    desk.perform({"action": "draw", "x": 500, "y": 500}, desk.seen)
+    x, y = to_pixels(500, 500, RECT)
+    assert drawn == [((150, 150, 190, 170), "arrow", "Here"), ((x - 40, y - 25, x + 40, y + 25), "circle", "")]
+    with pytest.raises(BadAction):
+        desk.perform({"action": "draw", "control_id": 1, "shape": "spiral"}, desk.seen)
+
+
 def test_scroll(desk):
     desk.text.insert("1.0", "line\n" * 200)
     desk.root.update()

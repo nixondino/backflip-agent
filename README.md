@@ -2,7 +2,7 @@
 
 A Windows desktop agent. You will give it a voice or text command, and it will look at the screen and use the mouse and keyboard to do the job. The full design is in [PLAN.md](PLAN.md).
 
-**Status: phase 4 of 7.** It follows typed commands using Gemini, with Groq as a backup. Voice comes later.
+**Status: phase 5 of 7.** It follows typed and spoken commands using Gemini, with Groq as a backup.
 
 ## Set up
 
@@ -14,9 +14,11 @@ API keys go in the `.env` file that `setup.bat` creates. Open it with Notepad an
 
 ## Use it
 
-Type a command, such as "Open Notepad and write a shopping list", and press Enter. Backflip shrinks to the taskbar while it works and comes back with the result. `Ctrl+Alt+Q` stops it at any time.
+Type a command, such as "Open Notepad and write a shopping list", and press Enter. Or hold `Ctrl+Alt+Space` while you say it. It shows what it heard and starts after 3 seconds, unless you press Cancel or Edit.
 
-While it works, Backflip sends Google (or Groq, when Gemini's free limit runs out) your command, a picture of the active window, its title and the names of its buttons. On the free tier, Google may use that to improve its products. Apps on the blocked list are never captured.
+Backflip shrinks to the taskbar while it works and comes back with the result. `Ctrl+Alt+Q` stops it at any time.
+
+While it works, Backflip sends Google (or Groq, when Gemini's free limit runs out) your command, a picture of the active window, its title and the names of its buttons. On the free tier, Google may use that to improve its products. Apps on the blocked list are never captured. The microphone is only on while you hold the keys, and the recording goes to Groq to be turned into text.
 
 ## Test it
 

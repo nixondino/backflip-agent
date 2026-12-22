@@ -15,6 +15,7 @@ pyautogui.FAILSAFE = True  # moving the mouse to a screen corner stops the agent
 pyautogui.PAUSE = 0
 GRAB_PIXELS = 40
 CLICKS = ("click", "double_click", "right_click")
+SHAPES = ("circle", "box", "arrow")
 
 
 class BadAction(Exception):
@@ -57,7 +58,8 @@ def validate(action, seen, apps):
 
     need(isinstance(action, dict), "The action must be a JSON object")
     kind = action.get("action")
-    if kind in CLICKS:
+    if kind in CLICKS or kind == "draw":
+        need(kind in CLICKS or action.get("shape", "circle") in SHAPES, "Unknown shape")
         if action.get("control_id") is not None:
             need(seen.control(action["control_id"]), "There is no control with that id")
         else:
@@ -68,7 +70,8 @@ def validate(action, seen, apps):
         need(len(action["text"]) <= 5000, "text is too long")
     elif kind == "press_keys":
         need(isinstance(action.get("keys"), (str, list)) and action["keys"], "keys are missing")
-        need(all(k in pyautogui.KEYBOARD_KEYS for k in _key_list(action["keys"])), "Unknown key")
+        for key in _key_list(action["keys"]):
+            need(key in pyautogui.KEYBOARD_KEYS, f'"{key[:20]}" is not a key. Use type_text to type text')
     elif kind == "scroll":
         need(action.get("direction") in ("up", "down", "left", "right"), "Unknown direction")
         need(_number(action.get("amount"), 1, 20), "amount must be from 1 to 20")
@@ -121,10 +124,11 @@ def circle_mouse(switch, seconds=20, step=0.01):
 
 
 class Hands:
-    def __init__(self, switch, blocklist, ask, apps, system=windows, eyes=controls):
+    def __init__(self, switch, blocklist, ask, apps, system=windows, eyes=controls,
+                 draw=lambda rect, shape, text: None):
         self.switch, self.blocklist, self.ask = switch, blocklist, ask
         self.apps = {name.lower(): path for name, path in apps.items()}
-        self.system, self.eyes = system, eyes
+        self.system, self.eyes, self.draw = system, eyes, draw
         self._keyboard, self._mouse = keyboard.Controller(), mouse.Controller()
 
     def _allowed_window(self):
@@ -168,6 +172,15 @@ class Hands:
         if not seen or not seen.window:
             raise Refused("There is no window I can use")
         window = self._same_window(seen)
+        if kind == "draw":
+            target = seen.control(action.get("control_id"))
+            if target:
+                rect = target.rect
+            else:
+                x, y = to_pixels(action["x"], action["y"], window.rect)
+                rect = (x - 40, y - 25, x + 40, y + 25)
+            self.draw(rect, action.get("shape") or "circle", (action.get("text") or "")[:40])
+            return
         target = seen.control(action.get("control_id")) if kind in CLICKS else None
         self._check_rules(action, window, target)
         self._same_window(seen)  # the confirm popup takes time, so look again

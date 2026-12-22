@@ -1,0 +1,173 @@
+"""Voice, reply cards and drawings, with the microphone and Groq faked."""
+import array
+import http.server
+import io
+import threading
+import time
+import wave
+
+import pytest
+
+pytest.importorskip("pyautogui", exc_type=Exception)
+from pynput.keyboard import Controller, Key
+
+from src import voice
+from src.main import Backflip
+from src.providers import ProviderError
+from src.safety import Stopped, StopSwitch
+
+LOUD = array.array("h", [0, 9000, -9000, 0] * 4000).tobytes()  # one second
+SETTINGS = {"model": "whisper", "language": "en", "hint": "Notepad"}
+
+
+class FakeMicrophone:
+    def __init__(self, callback):
+        self.callback, self.open = callback, False
+
+    def __enter__(self):
+        self.open = True
+        self.callback(LOUD, 16000, None, None)
+
+    def __exit__(self, *error):
+        self.open = False
+
+
+def test_records_only_while_held():
+    microphones, let_go = [], threading.Event()
+
+    def open_microphone(callback):
+        microphones.append(FakeMicrophone(callback))
+        return microphones[0]
+
+    threading.Timer(0.3, let_go.set).start()
+    start = time.monotonic()
+    assert voice.record(let_go, StopSwitch(), open_microphone=open_microphone) == LOUD
+    assert 0.3 <= time.monotonic() - start < 1 and not microphones[0].open
+    switch = StopSwitch()
+    switch.stop()
+    with pytest.raises(Stopped):
+        voice.record(threading.Event(), switch, open_microphone=open_microphone)
+
+
+def test_silence():
+    assert voice.is_silent(b"") and voice.is_silent(LOUD[:2000])
+    assert voice.is_silent(array.array("h", [20, -20] * 16000).tobytes())
+    assert not voice.is_silent(LOUD)
+
+
+def test_upload(monkeypatch):
+    got = {}
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            got["type"], got["auth"] = self.headers["Content-Type"], self.headers["Authorization"]
+            got["body"] = self.rfile.read(int(self.headers["Content-Length"]))
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{"text": " open notepad "}')
+
+        def log_message(self, *args):
+            pass
+
+    monkeypatch.setenv("no_proxy", "*")
+    monkeypatch.setenv("GROQ_API_KEY", "groq-key")
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.handle_request, daemon=True).start()
+    monkeypatch.setattr(voice, "URL", f"http://127.0.0.1:{server.server_port}/")
+    assert voice.to_text(LOUD, SETTINGS, StopSwitch()) == "open notepad"
+    assert got["auth"] == "Bearer groq-key"
+    # Read the upload back with Python's own reader, to be sure that it is well formed.
+    from email.parser import BytesParser
+    parts = BytesParser().parsebytes(b"Content-Type: " + got["type"].encode() + b"\r\n\r\n" + got["body"]).get_payload()
+    found = {p.get_param("name", header="content-disposition"): p.get_payload(decode=True) for p in parts}
+    assert found["model"] == b"whisper" and found["language"] == b"en"
+    with wave.open(io.BytesIO(found["file"])) as sound:
+        assert (sound.getframerate(), sound.getnchannels(), sound.readframes(99999)) == (16000, 1, LOUD)
+
+
+def test_voice_problems(monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "k")
+    for status, words in ((401, "did not accept"), (429, "free limit"), (400, "error 400")):
+        with pytest.raises(ProviderError, match=words):
+            voice.to_text(LOUD, SETTINGS, StopSwitch(), upload=lambda *a: (status, {}))
+    monkeypatch.delenv("GROQ_API_KEY")
+    with pytest.raises(ProviderError, match="needs the Groq key"):
+        voice.to_text(LOUD, SETTINGS, StopSwitch())
+
+
+@pytest.fixture(scope="module")
+def backflip():
+    b = Backflip()
+    b.config["voice"]["run_after_seconds"] = 0.6
+    b.talk_key.start()
+    b.talk_key.wait()
+    yield b
+    b.talk_key.stop()
+    b.app.close()
+
+
+def pump(b, until, timeout=6):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        b.app.root.update()
+        if until():
+            return True
+        time.sleep(0.005)
+    return False
+
+
+def words(window):
+    found = []
+    for child in window.winfo_children():
+        if child.winfo_class() in ("Label", "Button"):
+            found.append(child.cget("text"))
+        found += words(child)
+    return found
+
+
+@pytest.mark.parametrize("choice", ["wait", "Cancel", "Edit"])
+def test_hold_speak_and_run(backflip, monkeypatch, choice):
+    ran = []
+    monkeypatch.setattr(voice, "_open_microphone", FakeMicrophone)
+    monkeypatch.setattr(voice, "record", lambda let_go, switch: let_go.wait(3) and LOUD)
+    monkeypatch.setattr(voice, "to_text", lambda sound, settings, switch: "Open Notepad")
+    monkeypatch.setattr(backflip, "_work_on", lambda goal: ran.append(goal) or "Backflip: Notepad is open")
+    card, keys = backflip.app.card, Controller()
+    with keys.pressed(Key.ctrl), keys.pressed(Key.alt), keys.pressed(Key.space):
+        assert pump(backflip, lambda: "Listening" in backflip.app.banner_text.cget("text"))
+    assert pump(backflip, lambda: card.window and "Open Notepad" in words(card.window))
+    if choice != "wait":
+        def find(window):
+            for child in window.winfo_children():
+                if child.winfo_class() == "Button" and child.cget("text") == choice:
+                    return child
+                if found := find(child):
+                    return found
+        find(card.window).invoke()
+    assert pump(backflip, lambda: not backflip.worker.is_alive())
+    pump(backflip, lambda: False, 0.2)
+    assert ran == (["Open Notepad"] if choice == "wait" else [])
+    if choice == "wait":
+        assert "Notepad is open" in words(card.window)
+    if choice == "Edit":
+        assert backflip.app.entry.get() == "Open Notepad"
+    card.close()
+
+
+def test_silence_is_not_sent(backflip, monkeypatch):
+    monkeypatch.setattr(voice, "record", lambda let_go, switch: b"")
+    monkeypatch.setattr(voice, "to_text", lambda *a: pytest.fail("sent silence"))
+    backflip.on_talk(True)
+    backflip.on_talk(False)
+    assert pump(backflip, lambda: backflip.app.card.window)
+    assert any("didn't hear" in w for w in words(backflip.app.card.window))
+
+
+@pytest.mark.parametrize("shape", ["circle", "box", "arrow"])
+def test_drawings_go_away(backflip, shape):
+    from src import overlay
+    window = overlay.draw(backflip.app.root, (300, 300, 400, 330), shape, "Click here", "Arial", seconds=0.2)
+    backflip.app.root.update()
+    assert window.winfo_viewable()
+    assert (window.winfo_rootx(), window.winfo_rooty()) == (286, 286)
+    assert pump(backflip, lambda: not window.winfo_exists(), 2)

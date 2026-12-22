@@ -2,7 +2,7 @@
 
 A Windows desktop agent. I give it a voice or text command, it looks at my screen, then clicks, types and scrolls until the task is done.
 
-Status: phase 1 works on Windows. Phase 2 works too. Phase 3 worked on its first run and needs 8 out of 10. Phase 4 is built and waiting to be tested.
+Status: phase 1 works on Windows. Phase 2 works too. Phases 3 and 4 work in first tests, and the 8 out of 10 and 7 out of 10 targets are still being checked. Phase 5 is built and waiting to be tested.
 
 ## 1. Goals
 
@@ -74,6 +74,7 @@ Confirm model names and limits in the official docs at build time, because they 
 | `scroll` | `direction`, `amount` |
 | `open_app` | `name` (from an allowlist) |
 | `wait` | `seconds` (max 10) |
+| `draw` | `control_id`, or `x` and `y`, plus `shape` and `text` |
 | `ask_user` | `question` |
 | `done` | `summary` |
 

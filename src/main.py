@@ -3,7 +3,7 @@ import os
 import threading
 
 from .config import keys_present, load_config, setup_logging
-from .hotkey import listen
+from .hotkey import listen, listen_while_held
 from .providers import ProviderError, make_provider
 from .safety import Blocklist, Stopped, StopSwitch
 from .ui import App
@@ -22,15 +22,24 @@ class Backflip:
         self.usage = Usage()
         self.provider = None  # made on the first command, then kept
         self.app = App(self.on_command, self.stop, self.on_test,
-                       self.config["confirm"]["timeout_seconds"])
+                       self.config["confirm"]["timeout_seconds"], self.on_talk)
         self.hotkey = listen(self.config["hotkeys"]["stop"], self.stop)
+        self.talk_key = listen_while_held(self.config["hotkeys"]["talk"],
+                                          lambda: self.on_talk(True), lambda: self.on_talk(False))
+        self.let_go = threading.Event()  # set when the talk key is released
 
     def stop(self):
         # The switch goes first, so stopping never waits for the window.
         self.switch.stop()
         self.app.cancel_confirm()
 
-    def start_task(self, label, func):
+    def start_task(self, label, func, spoken=False):
+        """Runs func in the background. For spoken tasks, the result also appears on the screen."""
+        def tell(text):
+            self.app.say(text)
+            if spoken:
+                self.app.show_reply(text.removeprefix("Backflip: "))
+
         if self.worker and self.worker.is_alive():
             self.app.say("Still busy. Press Ctrl+Alt+Q to stop the current task.")
             return
@@ -40,16 +49,16 @@ class Backflip:
             self.log.info("start: %s", label)
             self.app.set_active(f"{label}  ·  Ctrl+Alt+Q stops")
             try:
-                self.app.say(func() or f"{label}: finished.")
+                tell(func() or f"{label}: finished.")
                 self.log.info("finished: %s", label)
             except Stopped:
-                self.app.say(f"Stopped, because {self.switch.reason}.")
+                tell(f"Stopped, because {self.switch.reason}.")
                 self.log.info("stopped: %s, because %s", label, self.switch.reason)
             except ProviderError as error:
-                self.app.say(str(error))
+                tell(str(error))
                 self.log.warning("provider: %s", error)
             except Exception:
-                self.app.say(f"{label}: something went wrong. Details are in logs/backflip.log.")
+                tell(f"{label}: something went wrong. Details are in logs/backflip.log.")
                 self.log.exception("failed: %s", label)
             finally:
                 self.app.set_active(None)
@@ -60,6 +69,34 @@ class Backflip:
     def on_command(self, text):
         self.app.say(f"You: {text}")
         self.start_task("Working", lambda: self._work_on(text))
+
+    def on_talk(self, down):
+        """The talk key or button went down or up. Must return at once."""
+        if not down:
+            self.let_go.set()
+        elif not (self.worker and self.worker.is_alive()):
+            self.let_go.clear()
+            self.start_task("Listening", self._listen, spoken=True)
+
+    def _listen(self):
+        from . import voice
+        self.app.set_active("Listening  ·  let go when you have finished")
+        sound = voice.record(self.let_go, self.switch)
+        if voice.is_silent(sound):
+            return "I didn't hear anything. Hold the keys down while you speak."
+        self.app.set_active("Working out what you said")
+        keys_present()
+        self.usage.count("Groq voice")
+        text = voice.to_text(sound, self.config["voice"], self.switch)
+        self.app.set_note(self.usage.text())
+        if not text:
+            return "I couldn't make out any words. Please try again."
+        self.app.say(f"You said: {text}")
+        self.app.set_active("Check what I heard  ·  Ctrl+Alt+Q cancels")
+        choice = self.app.show_heard(text, self.config["voice"]["run_after_seconds"], self.switch)
+        if choice != "run":
+            return "OK, I won't run that." if choice == "cancel" else "Change the words, then press Enter."
+        return self._work_on(text)
 
     def _work_on(self, goal):
         self.app.set_active("Getting ready  ·  Ctrl+Alt+Q stops")
@@ -73,9 +110,12 @@ class Backflip:
             self.app.say(f"  {step}")
             self.app.set_active(f"{step[:70]}  ·  Ctrl+Alt+Q stops")
 
-        hands = Hands(self.switch, self.blocklist, self.app.ask, self.config["apps"])
+        hands = Hands(self.switch, self.blocklist, self.app.ask, self.config["apps"], draw=self.app.draw)
         agent = Agent(hands, self.provider, self.app.ask_text, show, self.config["ai"]["max_steps"])
-        self.app.minimise()
+        window = active_window()
+        in_the_way = not window or window.pid == os.getpid()
+        if in_the_way:
+            self.app.minimise()
         try:
             for _ in range(20):  # wait up to 2 seconds for the user's own window to come forward
                 self.switch.sleep(0.1)
@@ -84,7 +124,8 @@ class Backflip:
                     break
             return f"Backflip: {agent.run(goal)}"
         finally:
-            self.app.bring_back()
+            if in_the_way:
+                self.app.bring_back()
             self.app.set_note(self.usage.text())
 
     def on_test(self, name):
@@ -139,16 +180,18 @@ class Backflip:
 
     def run(self):
         self.hotkey.start()
+        self.talk_key.start()
         self.app.set_note(self.usage.text())
         keys = keys_present()
         missing = [name.title() for name, found in keys.items() if not found]
-        self.app.say("Type what you want done, then press Enter.")
+        self.app.say("Type what you want done, or hold Ctrl+Alt+Space and say it.")
         if missing:
             self.app.say(f"No {' or '.join(missing)} key in .env yet. Commands need the Gemini key.")
         try:
             self.app.run()
         finally:
             self.hotkey.stop()
+            self.talk_key.stop()
 
 
 def main():

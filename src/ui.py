@@ -7,7 +7,8 @@ import queue
 import threading
 import tkinter as tk
 
-from .windows import hide_from_screenshots
+from . import overlay
+from .windows import float_over
 
 BG, PANEL, TEXT, MUTED = "#15171c", "#20242c", "#f2f4f8", "#9aa3b2"
 ACCENT, DANGER = "#5b8cff", "#e5484d"
@@ -22,7 +23,7 @@ def _button(parent, text, command, color=PANEL):
 
 
 class App:
-    def __init__(self, on_command, on_stop, on_test, confirm_timeout=60):
+    def __init__(self, on_command, on_stop, on_test, confirm_timeout=60, on_talk=lambda down: None):
         self.on_command, self.on_stop = on_command, on_stop
         self.confirm_timeout = confirm_timeout
         self._queue = queue.Queue()
@@ -52,6 +53,10 @@ class App:
         row = tk.Frame(root, bg=BG)
         row.pack(side="bottom", fill="x", padx=20, pady=6)
         _button(row, "Run", self._submit, ACCENT).pack(side="right", padx=(8, 0))
+        talk = _button(row, "Hold to talk", None)
+        talk.pack(side="right", padx=(8, 0))
+        talk.bind("<ButtonPress-1>", lambda _e: on_talk(True))
+        talk.bind("<ButtonRelease-1>", lambda _e: on_talk(False))
         self.entry = tk.Entry(row, bg=PANEL, fg=TEXT, insertbackground=TEXT, relief="flat",
                               font=(FONT, 11))
         self.entry.pack(side="left", fill="x", expand=True, ipady=8)
@@ -68,6 +73,9 @@ class App:
         root.minsize(width, height)
         root.geometry(f"{width}x{height + 120}")
 
+        self.card = overlay.Card(root, {
+            "background": BG, "panel": PANEL, "text": TEXT, "muted": MUTED, "accent": ACCENT, "font": FONT,
+            "button": _button})
         self._build_banner()
         root.after(30, self._drain)
 
@@ -107,6 +115,37 @@ class App:
     def minimise(self):
         """Gets out of the way, so that the user's own window is the active one."""
         self.run_on_ui(self.root.iconify)
+
+    def show_reply(self, text):
+        """Shows an answer on the screen, for long enough to read it."""
+        self.run_on_ui(self.card.show, "Backflip", text, (), max(8, len(text) / 12))
+
+    def draw(self, rect, shape, text):
+        self.run_on_ui(overlay.draw, self.root, rect, shape, text, FONT)
+
+    def show_heard(self, text, seconds, switch):
+        """Shows what was heard. Returns "run", "cancel" or "edit"."""
+        answer, answered = ["run"], threading.Event()
+
+        def choose(edit):
+            answer[0] = "edit" if edit else "cancel"
+            answered.set()
+            if edit:
+                self._bring_back()
+                self.entry.delete(0, "end")
+                self.entry.insert(0, text)
+                self.entry.focus_force()
+
+        self.run_on_ui(self.card.show, f"I heard this, and will start in {seconds} seconds", text,
+                       [("Cancel", lambda: choose(False)), ("Edit", lambda: choose(True))])
+        try:
+            for _ in range(int(seconds * 10)):
+                switch.sleep(0.1)
+                if answered.is_set():
+                    break
+        finally:
+            self.run_on_ui(self.card.close)
+        return answer[0]
 
     def set_note(self, text):
         """Small text at the top right."""
@@ -162,7 +201,7 @@ class App:
         self.banner.geometry(f"+{x}+16")
         self.banner.deiconify()
         self.banner.lift()
-        hide_from_screenshots(self.banner)
+        float_over(self.banner)
 
     def _bring_back(self):
         self.root.deiconify()
