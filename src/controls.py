@@ -82,6 +82,22 @@ def typing_into_password():
             return None
 
 
+def focused_box():
+    """The name and text of the text box being typed in, or None if Windows will not say."""
+    import uiautomation as auto
+
+    with auto.UIAutomationInitializerInThread():
+        try:
+            item = auto.GetFocusedControl()
+            if not item or item.ControlTypeName != "EditControl" or item.IsPassword:
+                return None
+            pattern = item.GetPattern(auto.PatternId.TextPattern) or item.GetPattern(auto.PatternId.ValuePattern)
+            text = pattern.DocumentRange.GetText(5000) if hasattr(pattern, "DocumentRange") else pattern.Value
+            return item.Name or "", text.strip()
+        except Exception:
+            return None
+
+
 def read_text(window):
     """The text in the window's main text box. Only the practice run uses this."""
     import uiautomation as auto

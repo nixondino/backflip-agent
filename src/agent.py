@@ -49,7 +49,7 @@ How to work:
 - Prefer the keyboard when it does several clicks at once, such as typing 12*3= in Calculator.
 - The owner may speak Tamil, English or a mix. Always write reason, question, summary and labels in English. Type text into apps in English too, unless the owner asks for Tamil or gives the exact words to type.
 - To send a chat message: open the chat app, open the right chat, check its name at the top, type the
-  message (the message box is ready as soon as a chat opens), then press enter. If two chats could be meant, use ask_user.
+  message (the message box is ready as soon as a chat opens), then press enter. Typing alone does not send it. Typing is risk low and sending is risk high. If two chats could be meant, use ask_user.
 - To send a file: use find_file, open the right chat, use attach_file, then send it. If find_file gives several files
   that could be meant, use ask_user.
 - When the owner reports a problem or asks for something you do not know how to do, use look_up first, then follow the
@@ -61,7 +61,7 @@ How to work:
 - Click a text box before typing in it. Check the picture to see whether the last step worked.
 - If a step is marked as changing nothing or not done, try a different way. Do not repeat it.
 - Do not type into a document that already has text unless the owner asked for that. If a text box is marked "has text", make a new page first (ctrl+n in Notepad).
-- Do not save, close, send or change anything the owner did not ask for.
+- Do not save, close, send, clear or change anything the owner did not ask for. If a question about that appears, choose Cancel or press esc.
 - Use ask_user when the goal is unclear, sounds misheard or makes no sense, or when you are stuck. Do not guess.
 - Use done as soon as the goal is reached, and never claim something you cannot see.
 
@@ -85,6 +85,8 @@ class State(TypedDict, total=False):
     reply: str
 
 
+UNSENT = ("done NOT DONE: what you put in the chat is still not sent. If the owner asked to send it, press enter now. "
+          "If the owner only wanted it written, use done again.")
 # Steps that should normally show on the screen.
 CHANGES_SCREEN = ("click", "double_click", "right_click", "type_text", "press_keys", "scroll")
 
@@ -200,7 +202,12 @@ class Agent:
         log.info("agent: step %s: %s", len(state["steps"]) + 1,
                  {k: v for k, v in action.items() if k in ("action", "control_id", "x", "y", "keys", "name", "risk")})
         if kind == "done":
-            return {"reply": action["summary"]}
+            if not (self.hands.draft or self.hands.attached):
+                return {"reply": action["summary"]}
+            log.info("agent: said done, but something in the chat is not sent")
+            if UNSENT in state["steps"]:
+                return {"reply": "It is in the chat box, but I have not sent it."}
+            return {"steps": [*state["steps"], UNSENT]}
         self.show(action.get("reason") or kind)
         step = _summary(action, state["seen"])
         if kind == "ask_user":
@@ -230,7 +237,8 @@ class Agent:
                 except ProviderError as error:
                     raise Refused(f"{error} You could search in the browser instead") from error
             else:
-                self.hands.perform(action, state["seen"])
+                note = self.hands.perform(action, state["seen"])
+                step += f" {note}" if note else ""
         except Declined:
             return {"reply": "You said no, so I stopped there."}
         except Refused as reason:

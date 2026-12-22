@@ -28,6 +28,8 @@ SEEN = Observation(WindowInfo("Note", "notepad.exe", 1), [Control(1, "MenuItem",
 class FakeHands:
     apps = {"notepad": "notepad.exe"}
 
+    draft, attached = "", ()
+
     def __init__(self, error=None, seen=SEEN, static=False):
         self.static, self.looks = static, 0
         self.focused, self.system = [], self
@@ -122,6 +124,25 @@ def test_opening_twice_then_asking_is_not_a_dead_end():
     reply, hands = run(FakeAI(opening, opening, question, opening, DONE), FakeHands(static=True))
     assert reply == "All done" and hands.done == ["open_app"] * 3
     assert hands.focused == ["Note"]
+
+
+def test_never_says_sent_while_the_message_is_in_the_box():
+    hands = FakeHands()
+    hands.draft = "hello"
+    reply, _ = run(FakeAI(DONE), hands)
+    assert reply == "It is in the chat box, but I have not sent it."
+
+    hands = FakeHands()
+    hands.draft = "hello"
+
+    def perform(action, seen):
+        hands.draft = ""
+        return "The message left the box."
+
+    hands.perform = perform
+    ai = FakeAI(DONE, step("press_keys", keys="enter"), DONE)
+    assert run(ai, hands)[0] == "All done"
+    assert "still not sent" in ai.prompts[1] and "left the box" in ai.prompts[2]
 
 
 class FakeTools:

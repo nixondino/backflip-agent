@@ -45,6 +45,11 @@ class FakeEyes:
     def typing_into_password(self):
         return self.password
 
+    box = None
+
+    def focused_box(self):
+        return self.box() if callable(self.box) else self.box
+
 
 @pytest.fixture
 def desk():
@@ -234,6 +239,55 @@ def test_chat_message_is_shown_before_it_is_sent(desk):
     desk.ask = lambda question: True
     desk.perform({"action": "press_keys", "keys": "enter"}, desk.seen)
     assert desk.draft == ""
+
+
+def test_approved_typing_is_not_sending(desk):
+    in_window(desk, CHAT)
+    desk.ask = lambda question: desk.asked.append(question) or True
+    desk.perform({"action": "type_text", "text": "hello", "risk": "high"}, desk.seen)
+    update(desk.root)
+    assert desk.draft == "hello" and "only types it" in desk.asked[0]
+    desk.eyes.box = lambda: ("Type a message", desk.text.get("1.0", "end-1c"))
+    desk.text.bind("<Return>", lambda e: "break")  # the app ignores Enter
+    with pytest.raises(Refused, match="was not sent"):
+        desk.perform({"action": "press_keys", "keys": "enter"}, desk.seen)
+    assert desk.draft == "hello" and 'Message: "hello"' in desk.asked[1]
+    desk.eyes.box = iter([("Type a message", "hello"), ("Type a message", "")]).__next__
+    assert "left the box" in desk.perform({"action": "press_keys", "keys": "enter"}, desk.seen)
+    assert desk.draft == "" and len(desk.asked) == 3
+
+
+def test_searching_for_a_chat_is_not_a_message(desk):
+    in_window(desk, CHAT)
+    desk.eyes.box = ("Search or start a new chat", "Asha")
+    desk.perform({"action": "type_text", "text": "Asha"}, desk.seen)
+    assert desk.draft == ""
+
+
+def test_clearing_asks_first(desk):
+    row, clear = Control(1, "ListItem", "Asha", (150, 150, 350, 190)), Control(2, "Button", "Clear", (240, 160, 260, 180))
+    in_window(desk, CHAT, row, clear)
+    for number in (1, 2):  # the clear button sits on top of the row
+        desk.asked.clear()
+        with pytest.raises(Refused):
+            desk.perform({"action": "click", "control_id": number}, desk.seen)
+        assert '"Clear"' in desk.asked[0]
+    in_window(desk, WindowInfo("Calculator", "ApplicationFrameHost.exe", 1, 99, RECT), clear)
+    desk.asked.clear()
+    desk.perform({"action": "click", "control_id": 2}, desk.seen)
+    assert not desk.asked
+
+
+def test_chat_list_moved_while_thinking(desk):
+    row = Control(1, "ListItem", "Asha", (150, 150, 350, 190))
+    in_window(desk, CHAT, row)
+    desk.eyes.controls = [Control(1, "ListItem", "Ravi", row.rect)]
+    with pytest.raises(Refused, match="Something else"):
+        desk.perform({"action": "click", "control_id": 1}, desk.seen)
+    desk.eyes.controls.append(Control(2, "ListItem", "Asha", (150, 200, 350, 240)))
+    desk.perform({"action": "click", "control_id": 1}, desk.seen)
+    update(desk.root)
+    assert desk.clicks == [(1, 250, 220)]
 
 
 def test_line_breaks_in_a_chat_use_shift(desk):

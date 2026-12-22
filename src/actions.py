@@ -1,4 +1,5 @@
 """Mouse and keyboard. Every action is checked here before it happens."""
+import logging
 import math
 import os
 import subprocess
@@ -9,7 +10,9 @@ import pyautogui
 from pynput import keyboard, mouse
 
 from . import controls, files, screen, windows
-from .safety import HARMLESS_IN_SETTINGS, Stopped, is_settings, review
+from .safety import HARMLESS_IN_SETTINGS, Stopped, is_calculator_clear, is_settings, review, sends
+
+log = logging.getLogger("backflip")
 
 pyautogui.FAILSAFE = True  # moving the mouse to a screen corner stops the agent
 pyautogui.PAUSE = 0
@@ -40,6 +43,15 @@ class Observation:
 
     def control(self, control_id):
         return next((c for c in self.controls if c.id == control_id), None)
+
+
+def _area(control):
+    left, top, right, bottom = control.rect
+    return (right - left) * (bottom - top)
+
+
+def _is_search(box):
+    return bool(box) and "search" in box[0].lower()
 
 
 def _number(value, low, high):
@@ -161,7 +173,7 @@ class Hands:
         return seen
 
     def perform(self, action, seen):
-        """Checks one action, then does it."""
+        """Checks one action, then does it. Returns anything worth telling the model."""
         self.switch.check()
         validate(action, seen, self.apps)
         kind = action["action"]
@@ -187,7 +199,11 @@ class Hands:
             self.draw(rect, action.get("shape") or "circle", (action.get("text") or "")[:40])
             return
         target = seen.control(action.get("control_id")) if kind in CLICKS else None
-        sending = self._check_rules(action, window, target) and self.blocklist.is_chat(window)
+        in_chat = self.blocklist.is_chat(window)
+        if target and in_chat:
+            target = self._find_again(target, seen, window)
+        box = self.eyes.focused_box() if in_chat else None
+        approved = self._check_rules(action, window, target, box)
         self._same_window(seen)  # the confirm popup takes time, so look again
 
         if kind in CLICKS:
@@ -199,8 +215,43 @@ class Hands:
             pyautogui.hotkey(*_key_list(action["keys"]))
         elif kind == "scroll":
             self._scroll(action["direction"], int(action["amount"]), window)
-        if sending:
+        if in_chat and approved and kind in (*CLICKS, "press_keys"):
+            return self._after_sending(sends(action, target.name if target else ""), box)
+        return ""
+
+    def _after_sending(self, meant_to_send, before):
+        """Checks that the message really left the box. The model must not guess this."""
+        gone = None  # not known
+        if before and before[1] and not _is_search(before):
+            for _ in range(16):  # up to 4 seconds
+                self.switch.sleep(0.25)
+                now = self.eyes.focused_box()
+                gone = None if now is None else now[1] != before[1]
+                if gone:
+                    break
+        log.info("chat: meant to send: %s, message left the box: %s", meant_to_send, gone)
+        if gone is False and meant_to_send:
+            raise Refused("The message is still in the box, so it was not sent")
+        if gone or (gone is None and meant_to_send):
             self.draft, self.attached = "", []
+        if gone:
+            return "The message left the box."
+        return "I can't tell if it was sent. Check the picture before you say so." if meant_to_send else ""
+
+    def _find_again(self, target, seen, window):
+        """Chat lists move while the model thinks, so check the item is still where it was."""
+        def key(control):
+            return control.kind, control.name
+
+        x, y = target.center
+        now = self.eyes.read_controls(window)
+        same = [c for c in now if key(c) == key(target)]
+        if same:
+            return min(same, key=lambda c: math.dist(c.center, (x, y)))
+        there = [c for c in now if c.rect[0] <= x < c.rect[2] and c.rect[1] <= y < c.rect[3]]
+        if there and key(min(there, key=_area)) not in map(key, seen.controls):
+            raise Refused("Something else is in that place now, so I need to look again")
+        return target
 
     def attach(self, path, seen):
         """Pastes a file into the open chat. That only prepares it: sending it is a
@@ -262,7 +313,7 @@ class Hands:
             raise Refused("The window changed, so I need to look again")
         return window
 
-    def _check_rules(self, action, window, target):
+    def _check_rules(self, action, window, target, box=None):
         """Refuses, asks or allows. Returns True if the user was asked and said yes."""
         name, in_chat = target.name if target else "", self.blocklist.is_chat(window)
         verdict = review(action, name, in_chat)
@@ -279,6 +330,17 @@ class Hands:
             elif in_chat and action["x"] < 400 and not self.draft and not self.attached:
                 # The left side is the list of chats, and there is nothing of ours to send.
                 verdict = review(action, "chat list")
+        elif action["action"] in CLICKS and in_chat:
+            # A small button, such as a "clear" cross, can sit on top of a bigger item.
+            x, y = target.center
+            on_top = next((c for c in self.eyes.read_controls(window)
+                           if c.rect[0] <= x < c.rect[2] and c.rect[1] <= y < c.rect[3]
+                           and _area(c) < _area(target) and review(action, c.name) != "allow"), None)
+            if on_top and verdict == "allow":
+                name = on_top.name
+                verdict = review(action, name, in_chat)
+        if verdict == "ask" and action.get("risk", "low") == "low" and is_calculator_clear(window, name):
+            verdict = "allow"
         if (action["action"] in CLICKS and is_settings(window) and verdict == "allow"
                 and (not target or target.kind not in HARMLESS_IN_SETTINGS)):
             verdict = "ask"
@@ -291,7 +353,12 @@ class Hands:
         if verdict == "refuse":
             raise Refused("My safety rules don't allow that")
         if verdict == "ask":
-            if not self.ask(describe(action, name, window, self.draft if in_chat else "", self.attached)):
+            message = self.draft if in_chat else ""
+            if box and box[1] and not _is_search(box):
+                message = box[1]  # what is really in the box, not what we think we typed
+            answer = self.ask(describe(action, name, window, message, self.attached, in_chat))
+            log.info("asked before %s: %s", action["action"], "yes" if answer else "no")
+            if not answer:
                 self.switch.check()
                 raise Declined("You said no")
             self.system.focus(window)
@@ -320,7 +387,7 @@ class Hands:
             else:
                 self._keyboard.type(letter)
             self.switch.sleep(0.01)
-        if in_chat:
+        if in_chat and not _is_search(self.eyes.focused_box()):
             self.draft += text
 
     def _scroll(self, direction, amount, window):
@@ -334,7 +401,7 @@ class Hands:
             self.switch.sleep(0.03)
 
 
-def describe(action, target, window, draft="", attached=()):
+def describe(action, target, window, draft="", attached=(), in_chat=False):
     """The question shown in the confirm popup."""
     kind = action["action"]
     if kind in CLICKS:
@@ -352,4 +419,6 @@ def describe(action, target, window, draft="", attached=()):
     if draft:
         lines.append(f'Message: "{draft if len(draft) < 400 else draft[:400] + "..."}"')
     lines += [f"File: {path}" for path in attached]
+    if kind == "type_text" and in_chat:
+        lines.append("This only types it. I will ask again before I send it.")
     return "\n\n".join([*lines, "Go ahead?"])

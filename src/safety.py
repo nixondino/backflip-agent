@@ -114,7 +114,8 @@ class Blocklist:
 RISKY_WORDS = [
     "send", "post", "publish", "share", "submit", "reply", "delete", "remove", "erase",
     "format", "buy", "purchase", "order", "checkout", "subscribe", "install", "uninstall",
-    "don't save", "discard", "reset", "turn off", "disable", "apply",
+    "don't save", "discard", "reset", "turn off", "disable", "apply", "clear", "empty", "block",
+    "log out", "sign out", "leave group", "exit group", "unfriend",
 ]
 REFUSED_KEYS = [{"win", "r"}, {"win", "x"}]  # the Run box and the admin menu
 RISKY_KEYS = [
@@ -141,6 +142,20 @@ HARMLESS_IN_SETTINGS = ("ListItem", "Hyperlink", "TreeItem", "TabItem", "Edit")
 def is_settings(window):
     return window.process.lower() == "systemsettings.exe" or (
         window.process.lower() == "applicationframehost.exe" and window.title.lower() == "settings")
+
+
+def is_calculator_clear(window, name):
+    """Clear and Clear entry in Calculator only empty the sum."""
+    return window.title.lower() == "calculator" and name.lower() in ("clear", "clear entry")
+
+
+def sends(action, target_name=""):
+    """True for the steps that normally send a chat message."""
+    if action.get("action") == "press_keys":
+        keys = action.get("keys", [])
+        keys = keys.split("+") if isinstance(keys, str) else keys
+        return any(k.strip(" ").lower() in ("enter", "return", "\n", "\r") for k in keys)
+    return action.get("action") in ("click", "double_click") and bool(_has_word(target_name, ["send"]))
 
 
 def review(action, target_name="", in_chat=False):
