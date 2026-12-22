@@ -1,0 +1,37 @@
+# Backflip settings. API keys do not go here: they go in .env
+
+hotkeys:
+  stop: "<ctrl>+<alt>+q"
+
+confirm:
+  timeout_seconds: 60        # no answer counts as "No"
+
+# The agent takes no screenshots and does nothing while one of these is active.
+# Process names come from Task Manager > Details. Add your own.
+blocked:
+  processes:
+    - 1Password.exe
+    - Bitwarden.exe
+    - KeePass.exe
+    - KeePassXC.exe
+    - Dashlane.exe
+  title_words:               # whole words found in the window title, any case
+    - bank
+    - banking
+    - netbanking
+    - paypal
+    - trading
+    - binance
+    - coinbase
+    - zerodha
+    - 1password
+    - bitwarden
+    - password manager
+
+chats:
+  # Every chat app the agent recognises. All are blocked unless allowed below.
+  known:
+    processes: [WhatsApp.exe, WhatsApp.Root.exe, Telegram.exe, Discord.exe, Signal.exe, ms-teams.exe, slack.exe, Messenger.exe]
+    title_words: [whatsapp, telegram, discord, signal, messenger, instagram]
+  # Names from the lists above, for example: [WhatsApp.exe, whatsapp]
+  allowed: []

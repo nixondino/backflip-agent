@@ -1,0 +1,108 @@
+"""Stop switch, blocked windows, and the rules for asking first.
+
+These rules live in code on purpose. The AI model cannot change them.
+"""
+import re
+import threading
+
+
+class Stopped(Exception):
+    """Raised inside a task when the user stops it."""
+
+
+class StopSwitch:
+    """One switch that every task checks. Safe to use from any thread."""
+
+    def __init__(self):
+        self._event = threading.Event()
+
+    def stop(self):
+        self._event.set()
+
+    def reset(self):
+        self._event.clear()
+
+    @property
+    def is_stopped(self):
+        return self._event.is_set()
+
+    def check(self):
+        if self._event.is_set():
+            raise Stopped()
+
+    def sleep(self, seconds):
+        """Like time.sleep, but ends at once when stopped."""
+        if self._event.wait(seconds):
+            raise Stopped()
+
+
+def _has_word(text, words):
+    return next(
+        (w for w in words if re.search(rf"(?<!\w){re.escape(w)}(?!\w)", text, re.IGNORECASE)), None
+    )
+
+
+class Blocklist:
+    def __init__(self, config):
+        blocked, chats = config["blocked"], config["chats"]
+        allowed = {name.lower() for name in chats["allowed"]}
+        known = chats["known"]
+        self._processes = {p.lower() for p in blocked["processes"]}
+        self._words = list(blocked["title_words"])
+        self._chat_processes = {p.lower() for p in known["processes"]} - allowed
+        self._chat_words = [w for w in known["title_words"] if w.lower() not in allowed]
+
+    def reason(self, window):
+        """Returns why this window is off limits, or None if it is fine."""
+        if window is None:
+            return "Windows would not say which app is active"
+        process = window.process.lower()
+        if process in self._processes:
+            return f"{window.process} is on your blocked list"
+        word = _has_word(window.title, self._words)
+        if word:
+            return f'the window title contains "{word}"'
+        if process in self._chat_processes or _has_word(window.title, self._chat_words):
+            return "this chat app is not on your allowed list"
+        return None
+
+
+RISKY_WORDS = [
+    "send", "post", "publish", "share", "submit", "reply", "delete", "remove", "erase",
+    "format", "buy", "purchase", "order", "checkout", "subscribe", "install", "uninstall",
+    "don't save", "discard", "reset", "turn off", "disable", "apply",
+]
+RISKY_KEYS = [
+    {"delete"}, {"shift", "delete"}, {"alt", "f4"}, {"ctrl", "w"}, {"ctrl", "enter"},
+]
+
+
+def _is_card_number(text):
+    for match in re.findall(r"(?:\d[ -]?){13,19}", text):
+        digits = [int(c) for c in match if c.isdigit()][::-1]
+        total = sum(d if i % 2 == 0 else (d * 2 - 9 if d > 4 else d * 2) for i, d in enumerate(digits))
+        if total % 10 == 0:
+            return True
+    return False
+
+
+def review(action, target_name="", in_chat=False):
+    """Returns "allow", "ask" or "refuse" for one action.
+
+    The model's own "risk" value can make this stricter, never looser.
+    """
+    kind = action.get("action")
+    if kind == "type_text":
+        text = action.get("text", "")
+        if _is_card_number(text):
+            return "refuse"
+        if in_chat and "\n" in text:  # a new line sends the message in most chat apps
+            return "ask"
+    if kind == "press_keys":
+        keys = action.get("keys", [])
+        keys = {k.strip().lower() for k in (keys.split("+") if isinstance(keys, str) else keys)}
+        if keys in RISKY_KEYS or (in_chat and "enter" in keys):
+            return "ask"
+    if kind in ("click", "double_click", "right_click") and _has_word(target_name, RISKY_WORDS):
+        return "ask"
+    return "ask" if action.get("risk", "low") != "low" else "allow"

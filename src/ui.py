@@ -1,0 +1,176 @@
+"""The app window, the "agent is active" pop-up and the confirm popup.
+
+tkinter may only be used from the main thread. Other threads hand it work
+through run_on_ui().
+"""
+import queue
+import threading
+import tkinter as tk
+
+BG, PANEL, TEXT, MUTED = "#15171c", "#20242c", "#f2f4f8", "#9aa3b2"
+ACCENT, DANGER = "#5b8cff", "#e5484d"
+FONT = "Segoe UI"
+
+
+def _button(parent, text, command, color=PANEL):
+    return tk.Button(
+        parent, text=text, command=command, bg=color, fg=TEXT, activebackground=color,
+        activeforeground=TEXT, relief="flat", bd=0, padx=14, pady=7, font=(FONT, 10), cursor="hand2",
+    )
+
+
+class App:
+    def __init__(self, on_command, on_stop, on_test, confirm_timeout=60):
+        self.on_command, self.on_stop = on_command, on_stop
+        self.confirm_timeout = confirm_timeout
+        self._queue = queue.Queue()
+        self._confirm = None  # (popup, finish) while a question is open
+
+        self.root = root = tk.Tk()
+        root.title("Backflip")
+        root.configure(bg=BG)
+        root.geometry("460x420")
+        root.minsize(380, 340)
+        root.protocol("WM_DELETE_WINDOW", self.close)
+
+        tk.Label(root, text="Backflip", bg=BG, fg=TEXT, font=(FONT, 18, "bold")).pack(
+            anchor="w", padx=20, pady=(16, 0))
+        self.status = tk.Label(root, text="Ready", bg=BG, fg=MUTED, font=(FONT, 10))
+        self.status.pack(anchor="w", padx=20)
+
+        # The bottom rows are packed first so that a small window never hides them.
+        tests = tk.Frame(root, bg=BG)
+        tests.pack(side="bottom", fill="x", padx=20, pady=(6, 16))
+        for name, label in (("stop", "Test stop key"), ("confirm", "Test confirm"),
+                            ("block", "Test blocklist")):
+            _button(tests, label, lambda n=name: on_test(n)).pack(side="left", padx=(0, 8))
+
+        row = tk.Frame(root, bg=BG)
+        row.pack(side="bottom", fill="x", padx=20, pady=6)
+        _button(row, "Run", self._submit, ACCENT).pack(side="right", padx=(8, 0))
+        self.entry = tk.Entry(row, bg=PANEL, fg=TEXT, insertbackground=TEXT, relief="flat",
+                              font=(FONT, 11))
+        self.entry.pack(side="left", fill="x", expand=True, ipady=8)
+        self.entry.bind("<Return>", lambda _e: self._submit())
+        self.entry.focus_set()
+
+        self.output = tk.Text(root, bg=PANEL, fg=TEXT, relief="flat", wrap="word", height=5,
+                              font=(FONT, 10), padx=12, pady=10, state="disabled")
+        self.output.pack(fill="both", expand=True, padx=20, pady=10)
+
+        self._build_banner()
+        root.after(30, self._drain)
+
+    def _build_banner(self):
+        self.banner = banner = tk.Toplevel(self.root, bg=PANEL)
+        banner.withdraw()
+        banner.overrideredirect(True)
+        banner.attributes("-topmost", True)
+        tk.Label(banner, text="●", bg=PANEL, fg=DANGER, font=(FONT, 12)).pack(
+            side="left", padx=(14, 6), pady=8)
+        self.banner_text = tk.Label(banner, bg=PANEL, fg=TEXT, font=(FONT, 10))
+        self.banner_text.pack(side="left")
+        _button(banner, "Stop", self.on_stop, DANGER).pack(side="left", padx=12, pady=8)
+
+    # ---- safe from any thread ----
+    def run_on_ui(self, func, *args):
+        self._queue.put((func, args))
+
+    def say(self, text):
+        self.run_on_ui(self._say, text)
+
+    def set_active(self, text):
+        """Shows the pop-up with this text, or hides it when text is None."""
+        self.run_on_ui(self._set_active, text)
+
+    def cancel_confirm(self):
+        self.run_on_ui(self._cancel_confirm)
+
+    def ask(self, question):
+        """Waits for Yes or No. Closing, stopping or no answer all mean No."""
+        answered, answer = threading.Event(), []
+
+        def finish(value):
+            if not answered.is_set():
+                answer.append(value)
+                answered.set()
+
+        self.run_on_ui(self._show_confirm, question, finish)
+        if not answered.wait(self.confirm_timeout):
+            finish(False)
+            self.cancel_confirm()
+        return answer[0]
+
+    # ---- main thread only ----
+    def _drain(self):
+        try:
+            while True:
+                func, args = self._queue.get_nowait()
+                func(*args)
+        except queue.Empty:
+            pass
+        self.root.after(30, self._drain)
+
+    def _submit(self):
+        text = self.entry.get().strip()
+        if text:
+            self.entry.delete(0, "end")
+            self.on_command(text)
+
+    def _say(self, text):
+        self.output.configure(state="normal")
+        self.output.insert("end", text + "\n")
+        self.output.see("end")
+        self.output.configure(state="disabled")
+
+    def _set_active(self, text):
+        self.status.configure(text=text or "Ready")
+        if text is None:
+            self.banner.withdraw()
+            return
+        self.banner_text.configure(text=text)
+        self.banner.update_idletasks()
+        x = (self.root.winfo_screenwidth() - self.banner.winfo_reqwidth()) // 2
+        self.banner.geometry(f"+{x}+16")
+        self.banner.deiconify()
+        self.banner.lift()
+
+    def _show_confirm(self, question, finish):
+        self._cancel_confirm()
+        popup = tk.Toplevel(self.root, bg=BG)
+        popup.title("Backflip needs your OK")
+        popup.attributes("-topmost", True)
+        popup.resizable(False, False)
+
+        def close(value):
+            finish(value)
+            self._confirm = None
+            popup.destroy()
+
+        self._confirm = (popup, close)
+        popup.protocol("WM_DELETE_WINDOW", lambda: close(False))
+        tk.Label(popup, text=question, bg=BG, fg=TEXT, font=(FONT, 11), wraplength=360,
+                 justify="left").pack(padx=24, pady=(20, 14), anchor="w")
+        row = tk.Frame(popup, bg=BG)
+        row.pack(padx=24, pady=(0, 20), anchor="e")
+        no = _button(row, "No", lambda: close(False))
+        no.pack(side="left", padx=(0, 8))
+        _button(row, "Yes, do it", lambda: close(True), ACCENT).pack(side="left")
+        popup.bind("<Escape>", lambda _e: close(False))
+        popup.update_idletasks()
+        x = (popup.winfo_screenwidth() - popup.winfo_reqwidth()) // 2
+        y = (popup.winfo_screenheight() - popup.winfo_reqheight()) // 3
+        popup.geometry(f"+{x}+{y}")
+        no.focus_set()  # a stray key press must never mean Yes
+
+    def _cancel_confirm(self):
+        if self._confirm:
+            self._confirm[1](False)
+
+    def close(self):
+        self.on_stop()
+        self._cancel_confirm()
+        self.root.destroy()
+
+    def run(self):
+        self.root.mainloop()

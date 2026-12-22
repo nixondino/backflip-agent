@@ -1,0 +1,4 @@
+pyautogui==0.9.54
+pynput==1.8.2
+python-dotenv==1.2.4
+PyYAML==6.0.5
