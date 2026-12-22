@@ -63,7 +63,13 @@ class Groq(Provider):
                     result = json.loads(answer["choices"][0]["message"]["content"] or "")
                     if not isinstance(result, dict):
                         raise ValueError("The answer must be one JSON object")
-                    return {k: v for k, v in result.items() if v is not None}
+                    result = {k: v for k, v in result.items() if v is not None}
+                    if result.get("control_id") == 0:  # Groq fills unused numbers with 0
+                        del result["control_id"]
+                        if not result.get("x") and not result.get("y"):
+                            result.pop("x", None)
+                            result.pop("y", None)
+                    return result
                 message = answer.get("error", {}).get("message", "")
                 log.warning("groq: %s answered %s: %s", model, status, message[:300])
                 if status in (401, 403):

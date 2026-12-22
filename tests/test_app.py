@@ -75,6 +75,18 @@ def test_moving_the_mouse_by_hand_stops_it(backflip, spot):
     assert "mouse" in backflip.switch.reason
 
 
+def test_a_small_bump_does_not_stop_it(backflip):
+    mouse.Controller().position = (600, 400)
+    backflip.on_test("stop")
+    time.sleep(0.3)
+    for _ in range(3):
+        mouse.Controller().move(20, 0)
+        time.sleep(0.15)
+    assert backflip.worker.is_alive()
+    backflip.stop()
+    backflip.worker.join(1)
+
+
 @pytest.mark.parametrize("how,expected", [("yes", True), ("close", False), ("stop", False), ("timeout", False)])
 def test_confirm(backflip, how, expected):
     app, result = backflip.app, []

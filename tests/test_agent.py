@@ -257,6 +257,13 @@ def test_groq_request_and_answer(ask_groq):
     assert len(ask_groq.calls[0]["messages"][1]["content"]) == 1
 
 
+def test_groq_zeros_are_not_a_place_to_click(ask_groq):
+    click = {"reason": "x", "action": "click", "risk": "low", "control_id": 0}
+    assert "x" not in ask_groq(groq_says({**click, "x": 0, "y": 0}))
+    answer = ask_groq(groq_says({**click, "x": 500, "y": 0}))
+    assert "control_id" not in answer and answer["x"] == 500
+
+
 def test_groq_falls_back_to_plain_json(ask_groq):
     assert ask_groq(groq_says(None, 400), groq_says(DONE)) == DONE
     assert ask_groq.calls[1]["response_format"] == {"type": "json_object"}
