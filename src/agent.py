@@ -9,7 +9,7 @@ os.environ["LANGCHAIN_TRACING_V2"] = "false"
 from langgraph.graph import END, START, StateGraph
 
 from . import screen
-from .actions import BadAction, Declined, Observation, Refused, validate
+from .actions import BROWSERS, BadAction, Declined, Observation, Refused, validate
 
 log = logging.getLogger("backflip")
 
@@ -59,6 +59,10 @@ Safety:
 - Never type passwords, codes, card or bank details, and never pay or trade."""
 
 
+class Repeated(BadAction):
+    """The same step again, after it changed nothing twice."""
+
+
 class State(TypedDict, total=False):
     goal: str
     steps: list
@@ -72,7 +76,6 @@ class State(TypedDict, total=False):
 
 # Steps that should normally show on the screen.
 CHANGES_SCREEN = ("click", "double_click", "right_click", "type_text", "press_keys", "scroll")
-BROWSERS = ("chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe")
 
 
 def _same(before, now):
@@ -166,11 +169,15 @@ class Agent:
                                               picture_optional=optional)
                 validate(action, seen or Observation(None), self.hands.apps)
                 if state["tried"].count(_essence(action)) >= 2:
-                    raise BadAction("That was tried twice and changed nothing, so choose something else")
+                    raise Repeated("That was tried twice and changed nothing, so choose something else")
                 return {"action": action}
             except (BadAction, ValueError) as error:
                 log.warning("agent: bad answer: %s", error)
+                problem = error
                 complaint = f"\n\nYour last answer was not usable: {error}. Answer again."
+        if isinstance(problem, Repeated):
+            return {"reply": "I got stuck, because I kept coming back to a step that changed nothing. "
+                             "Could you tell me more exactly what to do?"}
         return {"reply": "I got two unusable answers from the AI in a row, so I stopped. Please try again."}
 
     def _act(self, state):
@@ -186,7 +193,10 @@ class Agent:
             self.hands.switch.check()
             if not answer:
                 return {"reply": "I needed an answer to go on, so I stopped."}
-            return {"steps": [*state["steps"], f"{step} The owner answered: {answer}"], "failures": 0}
+            if state["seen"]:
+                self.hands.system.focus(state["seen"].window)  # the popup took the front
+            return {"steps": [*state["steps"], f"{step} The owner answered: {answer}"],
+                    "failures": 0, "unchanged": 0, "tried": []}
         try:
             self.hands.perform(action, state["seen"])
         except Declined:
@@ -197,8 +207,8 @@ class Agent:
             if failures >= 3:
                 return {"reply": f"I got stuck, so I stopped. {reason}."}
             return {"steps": [*state["steps"], f"{step} NOT DONE: {reason}."], "failures": failures}
-        return {"steps": [*state["steps"], step], "failures": 0,
-                "tried": [*state["tried"], _essence(action)]}
+        tried = [*state["tried"], _essence(action)] if kind in CHANGES_SCREEN else state["tried"]
+        return {"steps": [*state["steps"], step], "failures": 0, "tried": tried}
 
 
 def _summary(action, seen):

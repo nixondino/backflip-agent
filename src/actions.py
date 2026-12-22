@@ -15,6 +15,7 @@ pyautogui.FAILSAFE = True  # moving the mouse to a screen corner stops the agent
 pyautogui.PAUSE = 0
 GRAB_PIXELS = 40
 CLICKS = ("click", "double_click", "right_click")
+BROWSERS = ("chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe")
 SHAPES = ("circle", "box", "arrow")
 
 
@@ -140,6 +141,10 @@ class Hands:
 
     def observe(self, with_picture=True):
         """Looks at the active window, unless it is off limits."""
+        for _ in range(8):  # for a moment after a window closes, no window is active
+            if self.system.active_window():
+                break
+            self.switch.sleep(0.25)
         window = self._allowed_window()
         screen.wait_until_still(window.rect, self.switch)
         window = self._allowed_window()  # it may have changed while waiting
@@ -159,14 +164,7 @@ class Hands:
             self.switch.sleep(action["seconds"])
             return
         if kind == "open_app":
-            before = self.system.active_window()
-            self.open_app(action["name"])
-            for _ in range(20):  # wait up to 5 seconds for its window
-                self.switch.sleep(0.25)
-                now = self.system.active_window()
-                if now and now.pid != os.getpid() and (not before or now.hwnd != before.hwnd):
-                    self.switch.sleep(0.5)  # it still has to draw itself
-                    break
+            self._open_in_front(action["name"].lower())
             return
 
         if not seen or not seen.window:
@@ -201,6 +199,37 @@ class Hands:
             subprocess.Popen([path, *arguments])
         else:
             os.startfile(path)
+
+    def _open_in_front(self, name):
+        """Opens an app and waits until it is the active window.
+
+        Windows often opens it behind the others, or adds a tab to a window that
+        was already open, so look for both and bring it forward.
+        """
+        old = {window.hwnd for window in self.system.open_windows()}
+        self.open_app(name)
+        path = self.apps[name].lower()
+
+        def belongs(window):
+            process = window.process.lower()
+            return (process == os.path.basename(path) or name in window.title.lower()
+                    or (path.startswith("http") and process in BROWSERS))
+
+        for turn in range(32):  # up to 8 seconds
+            self.switch.sleep(0.25)
+            current = self.system.open_windows()
+            new = [window for window in current if window.hwnd not in old]
+            # A new window should be the app, but another program may open one at the same moment.
+            choice = next(filter(belongs, new), None) or (new[0] if new and turn >= 8 else None)
+            if not choice and turn >= 4:
+                choice = next(filter(belongs, current), None)
+            if not choice:
+                continue
+            now = self.system.active_window()
+            if (now and now.hwnd == choice.hwnd) or self.system.focus(choice):
+                self.switch.sleep(0.7)  # it still has to draw itself
+                return
+        raise Refused(f"{name} did not come to the front")
 
     def _same_window(self, seen):
         window = self._allowed_window()

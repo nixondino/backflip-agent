@@ -2,6 +2,7 @@
 import ctypes
 import os
 import sys
+import time
 from dataclasses import dataclass
 
 ON_WINDOWS = sys.platform == "win32"
@@ -26,6 +27,10 @@ if ON_WINDOWS:
     for func, result, args in (
         (user32.GetForegroundWindow, w.HWND, []),
         (user32.SetForegroundWindow, w.BOOL, [w.HWND]),
+        (user32.IsIconic, w.BOOL, [w.HWND]),
+        (user32.ShowWindow, w.BOOL, [w.HWND, ctypes.c_int]),
+        (user32.mouse_event, None, [w.DWORD, w.DWORD, w.DWORD, w.DWORD, ctypes.c_size_t]),
+        (user32.keybd_event, None, [w.BYTE, w.BYTE, w.DWORD, ctypes.c_size_t]),
         (user32.GetWindowTextLengthW, ctypes.c_int, [w.HWND]),
         (user32.GetWindowTextW, ctypes.c_int, [w.HWND, w.LPWSTR, ctypes.c_int]),
         (user32.GetClassNameW, ctypes.c_int, [w.HWND, w.LPWSTR, ctypes.c_int]),
@@ -91,6 +96,10 @@ def active_window():
     hwnd = user32.GetForegroundWindow() if ON_WINDOWS else None
     if not hwnd:
         return None
+    return _describe(hwnd)
+
+
+def _describe(hwnd):
     title = ctypes.create_unicode_buffer(user32.GetWindowTextLengthW(hwnd) + 1)
     user32.GetWindowTextW(hwnd, title, len(title))
     pid = _pid(hwnd)
@@ -98,6 +107,23 @@ def active_window():
     if process is None:
         return None
     return WindowInfo(title.value, process, hwnd, pid, _rect(hwnd))
+
+
+def open_windows():
+    """Every app window except our own, the most recently used first."""
+    found = []
+
+    def visit(hwnd, _):
+        hidden = w.DWORD()  # Windows keeps some closed apps as invisible "cloaked" windows
+        dwmapi.DwmGetWindowAttribute(hwnd, 14, ctypes.byref(hidden), ctypes.sizeof(hidden))
+        if (user32.IsWindowVisible(hwnd) and not hidden.value and user32.GetWindowTextLengthW(hwnd)
+                and not user32.GetWindow(hwnd, 4) and _pid(hwnd) != os.getpid()):
+            found.append(hwnd)
+        return True
+
+    if ON_WINDOWS:
+        user32.EnumWindows(ENUM(visit), 0)
+    return [info for info in map(_describe, found) if info and info.title != "Program Manager"]
 
 
 def popups_of(window):
@@ -123,7 +149,22 @@ def pid_at(x, y):
 
 
 def focus(window):
-    user32.SetForegroundWindow(window.hwnd)
+    """Brings a window to the front. Returns True if it worked.
+
+    Windows ignores this from a program that has had no recent input, and just
+    flashes the taskbar button. A mouse event that does nothing counts as input,
+    and so does a tap of the Alt key, which is only used if that was not enough.
+    """
+    if user32.IsIconic(window.hwnd):
+        user32.ShowWindow(window.hwnd, 9)  # restore
+    for unlock in (lambda: None, lambda: user32.mouse_event(1, 0, 0, 0, 0),
+                   lambda: (user32.keybd_event(0x12, 0, 0, 0), user32.keybd_event(0x12, 0, 2, 0))):
+        unlock()
+        user32.SetForegroundWindow(window.hwnd)
+        time.sleep(0.1)
+        if user32.GetForegroundWindow() == window.hwnd:
+            return True
+    return False
 
 
 def float_over(tk_window, click_through=False):

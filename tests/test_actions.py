@@ -26,8 +26,14 @@ class FakeSystem:
     def pid_at(self, x, y):
         return self.owner
 
+    windows = []
+
+    def open_windows(self):
+        return self.windows
+
     def focus(self, window):
-        pass
+        self.window = window
+        return True
 
 
 class FakeEyes:
@@ -176,6 +182,34 @@ def test_refusals(desk, change):
         desk.perform(action, desk.seen)
     update(desk.root)
     assert desk.text.get("1.0", "end-1c") == "" and not desk.clicks
+
+
+def info(title, process, hwnd):
+    return WindowInfo(title, process, hwnd, hwnd, RECT)
+
+
+@pytest.mark.parametrize("name,before,after,expected", [
+    ("notepad", [], [info("Untitled - Notepad", "Notepad.exe", 7)], 7),  # opened behind
+    ("notepad", [info("a - Notepad", "Notepad.exe", 7)], [], 7),  # a tab in a window that was open
+    ("notepad", [], [info("Chat", "other.exe", 8), info("Untitled - Notepad", "Notepad.exe", 7)], 7),
+    ("browser", [info("News - Mozilla Firefox", "firefox.exe", 9)], [], 9),
+    ("calculator", [], [info("Calculator", "ApplicationFrameHost.exe", 5)], 5),
+])
+def test_opened_app_is_brought_to_the_front(desk, monkeypatch, name, before, after, expected):
+    desk.apps = {"notepad": "notepad.exe", "browser": "https://www.google.com", "calculator": "calc.exe"}
+    desk.system.windows = before
+    monkeypatch.setattr(desk, "open_app", lambda name: setattr(desk.system, "windows", after + before))
+    desk.perform({"action": "open_app", "name": name}, None)
+    assert desk.system.window.hwnd == expected
+
+
+def test_app_that_never_appears(desk, monkeypatch):
+    desk.system.windows = [info("Other", "other.exe", 3)]
+    monkeypatch.setattr(desk, "open_app", lambda name: None)
+    monkeypatch.setattr(desk.switch, "sleep", lambda seconds: None)
+    with pytest.raises(Refused, match="did not come to the front"):
+        desk.perform({"action": "open_app", "name": "Notepad"}, None)
+    assert desk.system.window.hwnd == 1
 
 
 def test_typing_stops_when_the_window_changes(desk):

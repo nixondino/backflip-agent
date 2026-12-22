@@ -29,6 +29,7 @@ class FakeHands:
 
     def __init__(self, error=None, seen=SEEN, static=False):
         self.static, self.looks = static, 0
+        self.focused, self.system = [], self
         self.switch, self.done, self.error, self.seen = StopSwitch(), [], error, seen
 
     def observe(self):
@@ -38,6 +39,9 @@ class FakeHands:
             return self.seen
         self.looks += 1  # every look shows something new
         return replace(self.seen, window=replace(self.seen.window, title=f"Note {self.looks}"))
+
+    def focus(self, window):
+        self.focused.append(window.title)
 
     def perform(self, action, seen):
         if self.error:
@@ -104,10 +108,19 @@ def test_steps_that_change_nothing():
     ai = FakeAI(CLICK)
     reply, hands = run(ai, FakeHands(static=True))
     assert hands.done == ["click", "click"]  # the third identical try is refused
-    assert "tried twice" in ai.prompts[-1] and "unusable" in reply
+    assert "tried twice" in ai.prompts[-1] and "kept coming back" in reply
     keys = [{"reason": "x", "action": "press_keys", "keys": k, "risk": "low"} for k in "abcdefg"]
     reply, hands = run(FakeAI(*keys), FakeHands(static=True))
     assert "stuck" in reply and len(hands.done) == 5
+
+
+def test_opening_twice_then_asking_is_not_a_dead_end():
+    """From a real run: after the owner answered, opening the app again was refused."""
+    opening = {"reason": "x", "action": "open_app", "name": "notepad", "risk": "low"}
+    question = {"reason": "?", "action": "ask_user", "question": "What now?", "risk": "low"}
+    reply, hands = run(FakeAI(opening, opening, question, opening, DONE), FakeHands(static=True))
+    assert reply == "All done" and hands.done == ["open_app"] * 3
+    assert hands.focused == ["Note"]
 
 
 def test_picture_is_optional_only_when_names_are_enough():
