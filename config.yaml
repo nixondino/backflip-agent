@@ -29,6 +29,18 @@ apps:
   explorer: explorer.exe
   browser: https://www.google.com
   whatsapp: "whatsapp:"
+  settings: "ms-settings:"
+
+# Also offer every app in the Start menu.
+use_start_menu: true
+
+# Where it may look for a file you ask it to send. It only sees file names.
+files:
+  folders: ["~/Desktop", "~/Documents", "~/Downloads", "~/Pictures", "~/Videos", "~/Music", "~/OneDrive"]
+
+# Looks things up on the web in the background. About 100 free searches a day.
+research:
+  model: openai/gpt-oss-20b
 
 confirm:
   timeout_seconds: 60        # no answer counts as "No"

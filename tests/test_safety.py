@@ -47,7 +47,8 @@ def test_only_the_allowed_chat_is_unblocked():
     ({"action": "press_keys", "keys": ["enter"]}, "", True, "ask"),
     ({"action": "press_keys", "keys": "enter"}, "", False, "allow"),
     ({"action": "type_text", "text": "hello"}, "", True, "allow"),
-    ({"action": "type_text", "text": "hello\n"}, "", True, "ask"),
+    ({"action": "type_text", "text": "hello\n"}, "", True, "allow"),  # typed as Shift+Enter
+    ({"action": "click", "risk": "low"}, "Firewall & network protection", False, "refuse"),
     ({"action": "type_text", "text": "4111 1111 1111 1111"}, "", False, "refuse"),
 ])
 def test_review(action, target, in_chat, expected):

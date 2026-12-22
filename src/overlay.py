@@ -72,7 +72,7 @@ class Card:
         inside.pack(padx=(4, 0), fill="both", expand=True)
         tk.Label(inside, text=title, bg=s["panel"], fg=s["muted"], font=(s["font"], 9)).pack(
             anchor="w", padx=16, pady=(12, 0))
-        tk.Label(inside, text=text[:700], bg=s["panel"], fg=s["text"], font=(s["font"], 11), justify="left",
+        tk.Label(inside, text=text[:1200], bg=s["panel"], fg=s["text"], font=(s["font"], 11), justify="left",
                  wraplength=self.root.winfo_fpixels("1i") * 3.8).pack(anchor="w", padx=16, pady=(2, 10))
         row = tk.Frame(inside, bg=s["panel"])
         row.pack(anchor="e", padx=12, pady=(0, 12))

@@ -219,3 +219,29 @@ def test_drawings_go_away(backflip, shape):
     assert window.winfo_viewable()
     assert (window.winfo_rootx(), window.winfo_rooty()) == (286, 286)
     assert pump(backflip, lambda: not window.winfo_exists(), 2)
+
+
+def test_study_leaves_room_for_the_next_command(backflip, monkeypatch):
+    from src.research import Researcher
+    finish, stopped = threading.Event(), []
+
+    def look_up(self, question, switch):
+        while not finish.wait(0.02):
+            try:
+                switch.check()
+            except Stopped:
+                stopped.append(question)
+                raise
+        return "Because of the light"
+
+    monkeypatch.setattr(Researcher, "look_up", look_up)
+    backflip.study("Why is the sky blue?")
+    backflip.start_task("Other", lambda: "Backflip: other task done")
+    assert pump(backflip, lambda: "other task done" in backflip.app.output.get("1.0", "end"))
+    assert len(backflip.studies) == 1
+    finish.set()
+    assert pump(backflip, lambda: backflip.app.card.window and "Because of the light" in words(backflip.app.card.window))
+    finish.clear()
+    backflip.study("Second")
+    backflip.stop()
+    assert pump(backflip, lambda: stopped == ["Second"] and not backflip.studies)

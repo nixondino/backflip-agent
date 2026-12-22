@@ -2,9 +2,13 @@
 import os
 import threading
 
+from . import files
+from .apps import start_menu
 from .config import keys_present, load_config, setup_logging
 from .hotkey import listen, listen_while_held
+from .memory import Memory
 from .providers import ProviderError, make_provider
+from .research import Researcher
 from .safety import Blocklist, Stopped, StopSwitch
 from .ui import App
 from .usage import Usage
@@ -21,6 +25,8 @@ class Backflip:
         self.worker = None
         self.usage = Usage()
         self.provider = None  # made on the first command, then kept
+        self.memory = Memory()
+        self.studies = set()  # the stop switches of searches running in the background
         self.app = App(self.on_command, self.stop, self.on_test,
                        self.config["confirm"]["timeout_seconds"], self.on_talk)
         self.hotkey = listen(self.config["hotkeys"]["stop"], self.stop)
@@ -31,6 +37,8 @@ class Backflip:
     def stop(self):
         # The switch goes first, so stopping never waits for the window.
         self.switch.stop()
+        for switch in list(self.studies):
+            switch.stop()
         self.app.cancel_confirm()
 
     def start_task(self, label, func, spoken=False):
@@ -100,6 +108,46 @@ class Backflip:
             return "OK, I won't run that." if choice == "cancel" else "Change the words, then press Enter."
         return self._work_on(heard.goal)
 
+    # ---- what the agent can use besides the mouse and keyboard ----
+    def recall(self, goal):
+        return self.memory.recall(goal)
+
+    def find_file(self, name):
+        return files.find(name, self.config["files"]["folders"])
+
+    def _researcher(self):
+        return Researcher(self.config["research"], self.provider, self.memory, self.usage.count)
+
+    def look_up(self, question):
+        return self._researcher().look_up(question, self.switch)
+
+    def study(self, question):
+        """Searches in the background, so the next command can start straight away."""
+        switch = StopSwitch()
+        self.studies.add(switch)
+
+        def work():
+            try:
+                answer = self._researcher().look_up(question, switch)
+            except Stopped:
+                return
+            except ProviderError as error:
+                answer = str(error)
+            except Exception:
+                self.log.exception("failed: study")
+                answer = "Something went wrong while looking that up. Details are in logs/backflip.log."
+            finally:
+                self.studies.discard(switch)
+            self.app.say(f"About \"{question}\": {answer}")
+            self.app.show_reply(answer, question)
+            self.app.set_note(self.usage.text())
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _apps(self):
+        found = start_menu() if self.config["use_start_menu"] else {}
+        return {**found, **self.config["apps"]}
+
     def _work_on(self, goal):
         self.app.set_active("Getting ready  ·  Ctrl+Alt+Q stops")
         from .actions import Hands
@@ -118,8 +166,8 @@ class Backflip:
             drawings.append(what)
             self.app.draw(*what)
 
-        hands = Hands(self.switch, self.blocklist, self.app.ask, self.config["apps"], draw=draw)
-        agent = Agent(hands, self.provider, self.app.ask_text, show, self.config["ai"]["max_steps"])
+        hands = Hands(self.switch, self.blocklist, self.app.ask, self._apps(), draw=draw)
+        agent = Agent(hands, self.provider, self.app.ask_text, show, self.config["ai"]["max_steps"], self)
         window = active_window()
         in_the_way = not window or window.pid == os.getpid()
         if in_the_way:

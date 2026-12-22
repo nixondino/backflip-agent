@@ -131,6 +131,18 @@ def _is_card_number(text):
     return False
 
 
+# Clicking these could weaken the PC's protection, so the agent never does.
+NEVER_WORDS = ["windows security", "virus & threat protection", "firewall & network protection", "real-time protection",
+               "tamper protection", "microsoft defender", "smartscreen", "user account control"]
+# In Windows Settings these only move around. Everything else there changes something.
+HARMLESS_IN_SETTINGS = ("ListItem", "Hyperlink", "TreeItem", "TabItem", "Edit")
+
+
+def is_settings(window):
+    return window.process.lower() == "systemsettings.exe" or (
+        window.process.lower() == "applicationframehost.exe" and window.title.lower() == "settings")
+
+
 def review(action, target_name="", in_chat=False):
     """Returns "allow", "ask" or "refuse" for one action.
 
@@ -141,8 +153,6 @@ def review(action, target_name="", in_chat=False):
         text = action.get("text", "")
         if _is_card_number(text):
             return "refuse"
-        if in_chat and "\n" in text:  # a new line sends the message in most chat apps
-            return "ask"
     if kind == "press_keys":
         keys = action.get("keys", [])
         keys = {k.strip().lower() for k in (keys.split("+") if isinstance(keys, str) else keys)}
@@ -154,6 +164,8 @@ def review(action, target_name="", in_chat=False):
         if keys in RISKY_KEYS or (in_chat and "enter" in keys):
             return "ask"
     if kind in ("click", "double_click", "right_click"):
+        if _has_word(target_name, NEVER_WORDS):
+            return "refuse"
         # In a chat, a button without a name could be the send button.
         if _has_word(target_name, RISKY_WORDS) or (in_chat and not target_name):
             return "ask"

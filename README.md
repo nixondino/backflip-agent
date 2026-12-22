@@ -2,7 +2,7 @@
 
 A Windows desktop agent. You will give it a voice or text command, and it will look at the screen and use the mouse and keyboard to do the job. The full design is in [PLAN.md](PLAN.md).
 
-**Status: phase 5 of 7.** It follows typed and spoken commands using Gemini, with Groq as a backup.
+**Status: phase 6 of 7.** It follows typed and spoken commands using Gemini, with Groq as a backup. It can write in chats, attach files, and look things up.
 
 ## Set up
 
@@ -19,6 +19,14 @@ Type a command, such as "Open Notepad and write a shopping list", and press Ente
 Backflip shrinks to the taskbar while it works and comes back with the result. `Ctrl+Alt+Q` stops it at any time.
 
 While it works, Backflip sends Google (or Groq, when Gemini's free limit runs out) your command, a picture of the active window, its title and the names of its buttons. On the free tier, Google may use that to improve its products. Apps on the blocked list are never captured. The microphone is only on while you hold the keys, and the recording goes to Google to be understood, or to Groq as the backup. To send recordings only to Groq, set `voice: engine` to `groq` in `config.yaml`.
+
+### Chats and files
+
+It asks before it sends anything, and shows you the message and the file first. It finds files by name in the folders listed under `files` in `config.yaml`. Only matching file names go to the AI while it searches, and names that look secret, such as `.env` or anything with "password", are skipped.
+
+### Looking things up
+
+It searches the web through Groq, and saves each answer as a note in the `vault` folder. To browse the notes, choose **Open folder as vault** in Obsidian and pick that folder. It reads its own notes before searching again. The vault stays on your PC and is never committed.
 
 ## Test it
 

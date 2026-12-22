@@ -2,7 +2,7 @@
 
 A Windows desktop agent. I give it a voice or text command, it looks at my screen, then clicks, types and scrolls until the task is done.
 
-Status: phase 1 works on Windows. Phase 2 works too. Phases 3 and 4 work in first tests, and the 8 out of 10 and 7 out of 10 targets are still being checked. Phase 5 is built and waiting to be tested.
+Status: phase 1 works on Windows. Phase 2 works too. Phases 3 and 4 work in first tests, and the 8 out of 10 and 7 out of 10 targets are still being checked. Phase 5 works in first tests. Phase 6 is built and waiting to be tested.
 
 ## 1. Goals
 
@@ -49,7 +49,7 @@ Status: phase 1 works on Windows. Phase 2 works too. Phases 3 and 4 work in firs
 | Window, pop-up, drawing | `tkinter` | Included with Python, low memory. Drawing uses a see-through window that clicks pass through |
 | Agent workflow | `langgraph` | Runs the loop in section 4 as clear steps, and can pause to ask me |
 | Memory | Obsidian vault | Plain Markdown notes in `vault/`, so it works even when Obsidian is closed |
-| Google search | Browser on screen, or Gemini's search tool in the background | Check the free limits before using the second |
+| Web search | Groq's browser search in the background, or Google in the browser on screen | Gemini's own search tool is not in its free tier |
 | Keys | `.env` with `python-dotenv` | Keeps keys out of the code |
 
 Confirm model names and limits in the official docs at build time, because they change often.
@@ -72,8 +72,11 @@ Confirm model names and limits in the official docs at build time, because they 
 | `type_text` | `text` |
 | `press_keys` | `keys` |
 | `scroll` | `direction`, `amount` |
-| `open_app` | `name` (from an allowlist) |
+| `open_app` | `name` (from `config.yaml` or the Start menu, without command-line tools) |
 | `wait` | `seconds` (max 10) |
+| `find_file` | `name`. It returns file names only |
+| `attach_file` | `file_id`. Only in a chat, and it does not send |
+| `look_up`, `study` | `query`. `study` runs in the background |
 | `draw` | `control_id`, or `x` and `y`, plus `shape` and `text` |
 | `ask_user` | `question` |
 | `done` | `summary` |
@@ -121,6 +124,9 @@ Backflip agent/
     agent.py           # LangGraph loop
     usage.py           # daily request counts
     memory.py          # Obsidian notes
+    research.py        # web search
+    files.py           # finds files to send
+    apps.py            # Start menu apps
     config.py          # settings, keys, logging
     hotkey.py          # stop key
     windows.py         # which window is active

@@ -212,6 +212,77 @@ def test_app_that_never_appears(desk, monkeypatch):
     assert desk.system.window.hwnd == 1
 
 
+CHAT = WindowInfo("WhatsApp", "WhatsApp.Root.exe", 1, 99, RECT)
+
+
+def in_window(desk, window, *controls):
+    desk.system.window = desk.seen.window = window
+    desk.eyes.controls = desk.seen.controls = list(controls)
+
+
+def test_chat_message_is_shown_before_it_is_sent(desk):
+    in_window(desk, CHAT)
+    desk.perform({"action": "click", "x": 200, "y": 500}, desk.seen)  # the chat list
+    desk.perform({"action": "type_text", "text": "Hi\nthere"}, desk.seen)
+    update(desk.root)
+    assert desk.text.get("1.0", "end-1c") == "Hi\nthere" and not desk.asked
+    with pytest.raises(Refused):
+        desk.perform({"action": "press_keys", "keys": "enter", "reason": "Send it to Asha"}, desk.seen)
+    assert "Hi\nthere" in desk.asked[0] and "Send it to Asha" in desk.asked[0]
+    with pytest.raises(Refused):  # now even the left side has to be approved
+        desk.perform({"action": "click", "x": 200, "y": 500}, desk.seen)
+    desk.ask = lambda question: True
+    desk.perform({"action": "press_keys", "keys": "enter"}, desk.seen)
+    assert desk.draft == ""
+
+
+def test_line_breaks_in_a_chat_use_shift(desk):
+    in_window(desk, CHAT)
+    pressed = []
+    desk.text.bind("<Shift-Return>", lambda e: pressed.append("shift+enter") or "break")
+    desk.text.bind("<Return>", lambda e: pressed.append("enter") or "break")
+    desk.perform({"action": "type_text", "text": "a\nb"}, desk.seen)
+    update(desk.root)
+    assert pressed == ["shift+enter"]
+
+
+def test_unknown_button_in_a_chat_asks(desk):
+    in_window(desk, CHAT)
+    with pytest.raises(Refused):
+        desk.perform({"action": "click", "x": 900, "y": 950}, desk.seen)
+    assert desk.asked
+
+
+def test_attach_only_in_chats(desk, monkeypatch, tmp_path):
+    copied, file = [], tmp_path / "report.pdf"
+    file.write_text("x")
+    monkeypatch.setattr("src.files.copy_file", copied.append)
+    with pytest.raises(Refused, match="only attach files in a chat"):
+        desk.attach(file, desk.seen)
+    in_window(desk, CHAT)
+    with pytest.raises(Refused, match="not there"):
+        desk.attach(tmp_path / "gone.pdf", desk.seen)
+    desk.attach(file, desk.seen)
+    assert copied == [file]
+    with pytest.raises(Refused):
+        desk.perform({"action": "press_keys", "keys": "enter"}, desk.seen)
+    assert str(file) in desk.asked[0]
+
+
+def test_windows_settings_ask_before_a_change(desk):
+    window = WindowInfo("Settings", "ApplicationFrameHost.exe", 1, 99, RECT)
+    in_window(desk, window, Control(1, "ListItem", "System", (150, 150, 190, 170)),
+              Control(2, "Button", "Night light", (300, 300, 340, 320)))
+    desk.perform({"action": "click", "control_id": 1}, desk.seen)
+    assert not desk.asked
+    for action in ({"action": "click", "control_id": 2}, {"action": "click", "x": 550, "y": 700},
+                   {"action": "click", "x": 900, "y": 100}):
+        desk.asked.clear()
+        with pytest.raises(Refused):
+            desk.perform(action, desk.seen)
+        assert desk.asked
+
+
 def test_typing_stops_when_the_window_changes(desk):
     original, calls = desk.system.window, []
 

@@ -116,9 +116,9 @@ class App:
         """Gets out of the way, so that the user's own window is the active one."""
         self.run_on_ui(self.root.iconify)
 
-    def show_reply(self, text):
+    def show_reply(self, text, title="Backflip"):
         """Shows an answer on the screen, for long enough to read it."""
-        self.run_on_ui(self.card.show, "Backflip", text, (), max(8, len(text) / 12))
+        self.run_on_ui(self.card.show, title[:60], text, (), max(8, len(text) / 12))
 
     def draw(self, rect, shape, text):
         self.run_on_ui(overlay.draw, self.root, rect, shape, text, FONT)

@@ -3,6 +3,7 @@ import http.server
 import json
 import threading
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 from PIL import Image
@@ -121,6 +122,55 @@ def test_opening_twice_then_asking_is_not_a_dead_end():
     reply, hands = run(FakeAI(opening, opening, question, opening, DONE), FakeHands(static=True))
     assert reply == "All done" and hands.done == ["open_app"] * 3
     assert hands.focused == ["Note"]
+
+
+class FakeTools:
+    def __init__(self, files=(), answer="Press the red button"):
+        self.files, self.answer, self.studied = list(files), answer, []
+
+    def recall(self, goal):
+        return ["# Old note\nTurn it off and on"]
+
+    def find_file(self, name):
+        return self.files
+
+    def look_up(self, query):
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
+
+    def study(self, query):
+        self.studied.append(query)
+
+
+def run_with(tools, ai, hands=None):
+    hands = hands or FakeHands()
+    return Agent(hands, ai, lambda q: "ok", lambda s: None, tools=tools).run("test goal"), hands
+
+
+def step(action, **fields):
+    return {"reason": "x", "action": action, "risk": "low", **fields}
+
+
+def test_find_and_attach_a_file():
+    hands, attached = FakeHands(), []
+    hands.attach = lambda path, seen: attached.append(path)
+    ai = FakeAI(step("attach_file", file_id=1), step("find_file", name="report"), step("attach_file", file_id=2), DONE)
+    run_with(FakeTools([Path("/docs/a report.pdf"), Path("/old/report.pdf")]), ai, hands)
+    assert attached == [Path("/old/report.pdf")]
+    assert "Use find_file first" in ai.prompts[1] and "2. report.pdf (in old)" in ai.prompts[2]
+
+
+def test_look_up_notes_and_study():
+    ai = FakeAI(step("look_up", query="How?"), DONE)
+    assert run_with(FakeTools(), ai)[0] == "All done"
+    assert "Old note" in ai.prompts[0] and "Press the red button" in ai.prompts[1]
+    ai = FakeAI(step("look_up", query="How?"), DONE)
+    run_with(FakeTools(answer=ProviderError("No search.")), ai)
+    assert "search in the browser instead" in ai.prompts[1]
+    tools = FakeTools()
+    reply, hands = run_with(tools, FakeAI(step("study", query="Why is the sky blue?")))
+    assert "looking that up" in reply and tools.studied == ["Why is the sky blue?"] and not hands.done
 
 
 def test_picture_is_optional_only_when_names_are_enough():
