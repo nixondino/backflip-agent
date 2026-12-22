@@ -10,7 +10,7 @@ A Windows desktop agent. You will give it a voice or text command, and it will l
 2. Double-click `setup.bat`. It installs the libraries into this folder only.
 3. Double-click `start.bat` to open Backflip.
 
-API keys are not needed until phase 3. They go in a file called `.env`, copied from `.env.example`. Never share or commit that file.
+API keys are not needed until phase 3. They go in the `.env` file that `setup.bat` creates. Open it with Notepad and paste each key after its `=`. Never share or commit that file.
 
 ## Test phase 1
 
