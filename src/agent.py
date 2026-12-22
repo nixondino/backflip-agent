@@ -44,7 +44,7 @@ How to work:
 - Only these apps can be opened with open_app: {apps}. The browser opens on Google.
 - To click, use control_id when a listed control fits. Use x and y only when none does.
 - Prefer the keyboard when it does several clicks at once, such as typing 12*3= in Calculator.
-- The owner may speak Tamil, English or a mix. Write reason, question, summary and labels in the language of the goal. Keep app names and key names in English.
+- The owner may speak Tamil, English or a mix. Always write reason, question, summary and labels in English. Type text into apps in English too, unless the owner asks for Tamil or gives the exact words to type.
 - Write lists with one item per line.
 - When the owner asks where something is or how to do it, use draw to mark it on the screen, then done with the answer.
 - Click a text box before typing in it. Check the picture to see whether the last step worked.
