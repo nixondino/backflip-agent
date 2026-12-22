@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 import pyautogui
 from pynput import keyboard, mouse
 
-from . import controls, files, screen, windows
+from . import chats, controls, files, screen, windows
 from .safety import HARMLESS_IN_SETTINGS, Stopped, is_calculator_clear, is_settings, open_chat, review, sends, shares_a_word
 
 log = logging.getLogger("backflip")
@@ -96,6 +96,12 @@ def validate(action, seen, apps):
     elif kind == "open_app":
         need(isinstance(action.get("name"), str) and action["name"].lower() in apps,
              "That app is not on the allowed list")
+    elif kind in ("open_chat", "send_message"):
+        need(isinstance(action.get("name"), str) and action["name"].strip(), "name is missing: who is the chat with?")
+        need(len(action["name"]) <= 60, "name is too long")
+        if kind == "send_message":
+            need(isinstance(action.get("text"), str) and action["text"].strip(), "text is missing")
+            need(len(action["text"]) <= 5000, "text is too long")
     elif kind == "find_file":
         need(isinstance(action.get("name"), str) and action["name"].strip(), "name is missing")
     elif kind == "attach_file":
@@ -153,9 +159,23 @@ class Hands:
         self.switch, self.blocklist, self.ask = switch, blocklist, ask
         self.apps = {name.lower(): path for name, path in apps.items()}
         self.system, self.eyes, self.draw = system, eyes, draw
-        self.goal, self._doubted = "", set()  # what the owner asked for, and chats that did not match it
+        self.goal, self.doubted = "", set()  # what the owner asked for, and chats that did not match it
+        self.opened = ""  # the chat that open_chat found for the owner
         self.draft, self.attached = "", []  # what the agent has put in a chat but not sent
         self._keyboard, self._mouse = keyboard.Controller(), mouse.Controller()
+
+    # ---- used by chats.py ----
+    Refused, Declined = Refused, Declined
+
+    def look(self):
+        return Observation(self._allowed_window())
+
+    def click_at(self, point, window):
+        self._same_window(Observation(window))
+        self._click("click", point, window)
+
+    def type_into(self, text, window):
+        self._type_letters(text, Observation(window), False)
 
     def _allowed_window(self):
         window = self.system.active_window()
@@ -195,6 +215,12 @@ class Hands:
         if not seen or not seen.window:
             raise Refused("There is no window I can use")
         window = self._same_window(seen)
+        if kind in ("open_chat", "send_message"):
+            if not self.blocklist.is_chat(window) or window.process.lower() in BROWSERS:
+                raise Refused(f"{kind} only works in a chat app, so open the app first")
+            if kind == "open_chat":
+                return chats.open_chat(self, window, action["name"].strip())
+            return chats.send_message(self, window, action["name"].strip(), action["text"].strip())
         if kind == "draw":
             target = seen.control(action.get("control_id"))
             if target:
@@ -210,6 +236,9 @@ class Hands:
             self._meant(action, target)
             target = self._find_again(target, seen, window)
         box = self.eyes.focused_box() if in_chat else None
+        if kind == "type_text" and _is_search(box) and "search" not in self.doubted:
+            self.doubted.add("search")
+            raise Refused("That is a search box, not the message box. Use open_chat or send_message to reach a person")
         approved = self._check_rules(action, window, target, box)
         self._same_window(seen)  # the confirm popup takes time, so look again
 
@@ -254,20 +283,24 @@ class Hands:
             log.info("chat: wrong control, so not clicked: %s", target.kind)
             raise Refused(f'Control {target.id} is {target.name!r}, not "{wanted[:80]}". Use the right number, or x and y')
 
+    def chat_names(self, window):
+        """What could be the name of the open chat. In a browser there is too much else at the top."""
+        return [] if window.process.lower() in BROWSERS else [*self.eyes.names_at_top(window), window.title]
+
     def _check_chat(self, window):
         """Returns a line about the open chat for the popup, and True if it is the one
         the owner asked for. The first time it is not, the model has to look again."""
-        names = [] if window.process.lower() in BROWSERS else [*self.eyes.names_at_top(window), window.title]
-        name, right = open_chat(names, self.goal)
+        name, right = open_chat(self.chat_names(window), self.goal)
+        right = right or bool(name) and name == self.opened
         log.info("chat: name found: %s, asked for: %s", bool(name), right)
         if right:
             return f"Open chat: {name}", True
         if not name:
             return "CHECK FIRST: I can't read which chat is open.", False
-        if name not in self._doubted:
-            self._doubted.add(name)
+        if name not in self.doubted:
+            self.doubted.add(name)
             raise Refused(f"The open chat looks like {name!r}, which is not in what the owner asked for. "
-                          "Open the right chat. If this is the right one, try the same step again")
+                          "Use open_chat with the right name. If this is the right one, try the same step again")
         return f'CHECK FIRST: the open chat is "{name}", which is not in what you asked for.', False
 
     def _find_again(self, target, seen, window):
@@ -295,7 +328,7 @@ class Hands:
             raise Refused("That file is not there any more")
         window = self._same_window(seen)
         chat, right = self._check_chat(window)
-        if not right and not self._confirm(f"I want to attach a file here.\n\n{chat}\n\nFile: {path}\n\nGo ahead?",
+        if not right and not self.confirm(f"I want to attach a file here.\n\n{chat}\n\nFile: {path}\n\nGo ahead?",
                                            window):
             raise Declined("You said no")
         try:
@@ -399,12 +432,12 @@ class Hands:
             message = self.draft if in_chat else ""
             if box and box[1] and not _is_search(box):
                 message = box[1]  # what is really in the box, not what we think we typed
-            if not self._confirm(describe(action, name, window, message, self.attached, in_chat, chat), window):
+            if not self.confirm(describe(action, name, window, message, self.attached, in_chat, chat), window):
                 raise Declined("You said no")
             return True
         return False
 
-    def _confirm(self, question, window):
+    def confirm(self, question, window):
         """Shows the popup, then goes back to the window. Returns True for Yes."""
         answer = self.ask(question)
         log.info("asked first: %s", "yes" if answer else "no")
@@ -425,7 +458,9 @@ class Hands:
                 return
 
     def _click(self, kind, point, window, approved=False):
-        if self.system.pid_at(*point) != window.pid:
+        owner = self.system.pid_at(*point)
+        if owner != window.pid:
+            log.info("covered at %s,%s by %s", *point, "Backflip" if owner == os.getpid() else "another program")
             raise Refused("Another window is covering that spot")
         self._wait_for_mouse()
         start = pyautogui.position()
@@ -440,6 +475,11 @@ class Hands:
 
     def _type(self, text, seen):
         in_chat = self.blocklist.is_chat(seen.window)
+        self._type_letters(text, seen, in_chat)
+        if in_chat and not _is_search(self.eyes.focused_box()):
+            self.draft += text
+
+    def _type_letters(self, text, seen, in_chat):
         for i, letter in enumerate(text):
             if i % 10 == 0:
                 self._same_window(seen)  # never keep typing into a different window
@@ -449,8 +489,6 @@ class Hands:
             else:
                 self._keyboard.type(letter)
             self.switch.sleep(0.01)
-        if in_chat and not _is_search(self.eyes.focused_box()):
-            self.draft += text
 
     def _scroll(self, direction, amount, window):
         x, y = pyautogui.position()

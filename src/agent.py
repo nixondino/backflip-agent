@@ -15,7 +15,7 @@ from .providers.base import ProviderError
 log = logging.getLogger("backflip")
 
 KINDS = ["click", "double_click", "right_click", "type_text", "press_keys", "scroll", "open_app",
-         "wait", "draw", "find_file", "attach_file", "look_up", "study", "ask_user", "done"]
+         "wait", "draw", "open_chat", "send_message", "find_file", "attach_file", "look_up", "study", "ask_user", "done"]
 SCHEMA = {
     "type": "object",
     "properties": {
@@ -25,12 +25,12 @@ SCHEMA = {
         "target": {"type": "string", "description": "For clicks: the name of the person, chat or button you mean to click"},
         "x": {"type": "number", "description": "For clicks with no matching control: 0 is left, 1000 is right"},
         "y": {"type": "number", "description": "For clicks with no matching control: 0 is top, 1000 is bottom"},
-        "text": {"type": "string", "description": "For type_text, with real line breaks between lines. For draw: a short label"},
+        "text": {"type": "string", "description": "For type_text and send_message, with real line breaks between lines. For draw: a short label"},
         "keys": {"type": "string", "description": "For press_keys, such as ctrl+n or enter"},
         "shape": {"type": "string", "enum": ["circle", "box", "arrow"], "description": "For draw"},
         "direction": {"type": "string", "enum": ["up", "down", "left", "right"]},
         "amount": {"type": "integer", "description": "For scroll: 1 to 20"},
-        "name": {"type": "string", "description": "For open_app: a name from the app list. For find_file: words from the file name"},
+        "name": {"type": "string", "description": "For open_app: a name from the app list. For open_chat and send_message: who the chat is with, or \"my own chat\". For find_file: words from the file name"},
         "seconds": {"type": "number", "description": "For wait: up to 10"},
         "file_id": {"type": "integer", "description": "For attach_file: the number that find_file gave"},
         "query": {"type": "string", "description": "For look_up and study: a full question in English"},
@@ -49,9 +49,11 @@ How to work:
 - To click, use control_id only when the name in the list is what you want to click. Otherwise use x and y from the picture. Chat lists are often missing from the list of controls. Never guess a number.
 - Prefer the keyboard when it does several clicks at once, such as typing 12*3= in Calculator.
 - The owner may speak Tamil, English or a mix. Always write reason, question, summary and labels in English. Type text into apps in English too, unless the owner asks for Tamil or gives the exact words to type.
-- To send a chat message: open the chat app, open the right chat, check that its name at the top is the person the owner asked for, type the
-  message (the message box is ready as soon as a chat opens), then press enter. Typing alone does not send it. Typing is risk low and sending is risk high. If two chats could be meant, use ask_user.
-- To send a file: use find_file, open the right chat, use attach_file, then send it. If find_file gives several files
+- To send a chat message: open the chat app, then use send_message with the name and the text. It finds the chat,
+  types, asks the owner, sends, and checks that it was sent. Do not click or search for the chat yourself.
+- To only open a chat, use open_chat. For the owner's own chat, the name is "my own chat".
+- If no chat or more than one chat fits, use ask_user.
+- To send a file: use find_file, open the app, use open_chat, use attach_file, then press enter. If find_file gives several files
   that could be meant, use ask_user.
 - When the owner reports a problem or asks for something you do not know how to do, use look_up first, then follow the
   answer one step at a time. If a note below already explains it, use the note instead.
@@ -262,5 +264,5 @@ def _summary(action, seen):
         return f"{kind} on {where}."
     details = {"type_text": "text", "press_keys": "keys", "scroll": "direction", "open_app": "name",
                "wait": "seconds", "ask_user": "question",
-               "find_file": "name", "attach_file": "file_id", "look_up": "query", "study": "query"}
+               "open_chat": "name", "send_message": "name", "find_file": "name", "attach_file": "file_id", "look_up": "query", "study": "query"}
     return f"{kind} {action[details[kind]]!r}."

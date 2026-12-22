@@ -83,7 +83,7 @@ def typing_into_password():
 
 
 def focused_box():
-    """The name and text of the text box being typed in, or None if Windows will not say."""
+    """The name, text and place of the text box being typed in, or None if Windows will not say."""
     import uiautomation as auto
 
     with auto.UIAutomationInitializerInThread():
@@ -93,18 +93,20 @@ def focused_box():
                 return None
             pattern = item.GetPattern(auto.PatternId.TextPattern) or item.GetPattern(auto.PatternId.ValuePattern)
             text = pattern.DocumentRange.GetText(5000) if hasattr(pattern, "DocumentRange") else pattern.Value
-            return item.Name or "", text.strip()
+            r = item.BoundingRectangle
+            return item.Name or "", text.strip(), (r.left, r.top, r.right, r.bottom)
         except Exception:
             return None
 
 
-def names_at_top(window):
-    """What is written along the top of the window, right of any side list. In a
-    chat app that is where the name of the open chat is."""
+def named_items(window, area):
+    """Everything with a name in one part of the window, also plain text. area is
+    left, top, right, bottom, each from 0 to 1."""
     import uiautomation as auto
 
     left, top, right, bottom = window.rect
-    start, end = left + (right - left) * 0.26, top + (bottom - top) * 0.12
+    width, height = right - left, bottom - top
+    x1, y1, x2, y2 = left + width * area[0], top + height * area[1], left + width * area[2], top + height * area[3]
     found, deadline = [], time.monotonic() + MAX_SECONDS
     with auto.UIAutomationInitializerInThread():
         waiting = deque([auto.ControlFromHandle(window.hwnd)])
@@ -112,17 +114,25 @@ def names_at_top(window):
             item = waiting.popleft()
             try:
                 r = item.BoundingRectangle
-                if r.bottom > r.top and (r.top > end or r.right < start):
-                    continue  # nothing inside it can be in the strip
+                rect = (r.left, r.top, r.right, r.bottom)
+                has_size = r.right > r.left and r.bottom > r.top
+                if has_size and (r.top > y2 or r.bottom < y1 or r.left > x2 or r.right < x1):
+                    continue  # nothing inside it can be in this part
                 x, y = (r.left + r.right) / 2, (r.top + r.bottom) / 2
-                if (item.Name and r.bottom > r.top and x >= start and y <= end and not item.IsOffscreen
-                        and item.ControlTypeName in ("TextControl", "ButtonControl", "HeaderControl", "GroupControl",
-                                                     "HyperlinkControl", "ImageControl", "CustomControl")):
-                    found.append(item.Name[:80])
+                if item.Name and has_size and x1 <= x <= x2 and y1 <= y <= y2 and not item.IsOffscreen:
+                    found.append(Control(len(found) + 1, item.ControlTypeName.removesuffix("Control"),
+                                         item.Name[:80], rect, bool(item.IsPassword)))
                 waiting.extend(item.GetChildren())
             except Exception:  # items can vanish while they are being read
                 continue
     return found
+
+
+def names_at_top(window):
+    """What is written along the top of the window, right of any side list. In a
+    chat app that is where the name of the open chat is."""
+    return [c.name for c in named_items(window, (0.26, 0, 1, 0.12))
+            if c.kind in ("Text", "Button", "Header", "Group", "Hyperlink", "Image", "Custom")]
 
 
 def read_text(window):

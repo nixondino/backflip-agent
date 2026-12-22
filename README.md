@@ -22,7 +22,7 @@ While it works, Backflip sends Google (or Groq, when Gemini's free limit runs ou
 
 ### Chats and files
 
-It asks before it sends anything, and shows you the message and the file first. It finds files by name in the folders listed under `files` in `config.yaml`. Only matching file names go to the AI while it searches, and names that look secret, such as `.env` or anything with "password", are skipped.
+For a chat it always does the same thing: it finds the person in the list of chats, checks the name at the top, types, and asks you. "My own chat" is the one marked "(You)". It asks before it sends anything, and shows you the message and the file first. It finds files by name in the folders listed under `files` in `config.yaml`. Only matching file names go to the AI while it searches, and names that look secret, such as `.env` or anything with "password", are skipped.
 
 ### Looking things up
 

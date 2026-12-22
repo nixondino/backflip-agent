@@ -74,6 +74,7 @@ Confirm model names and limits in the official docs at build time, because they 
 | `scroll` | `direction`, `amount` |
 | `open_app` | `name` (from `config.yaml` or the Start menu, without command-line tools) |
 | `wait` | `seconds` (max 10) |
+| `open_chat`, `send_message` | `name`, `text`. Fixed steps in code. It asks before sending |
 | `find_file` | `name`. It returns file names only |
 | `attach_file` | `file_id`. Only in a chat, and it does not send |
 | `look_up`, `study` | `query`. `study` runs in the background |
@@ -127,6 +128,7 @@ Backflip agent/
     research.py        # web search
     files.py           # finds files to send
     apps.py            # Start menu apps
+    chats.py           # opens chats and sends messages
     config.py          # settings, keys, logging
     hotkey.py          # stop key
     windows.py         # which window is active

@@ -265,6 +265,8 @@ def test_approved_typing_is_not_sending(desk):
 def test_searching_for_a_chat_is_not_a_message(desk):
     in_window(desk, CHAT)
     desk.eyes.box = ("Search or start a new chat", "Asha")
+    with pytest.raises(Refused, match="search box"):  # the model gets one reminder
+        desk.perform({"action": "type_text", "text": "Asha"}, desk.seen)
     desk.perform({"action": "type_text", "text": "Asha"}, desk.seen)
     assert desk.draft == ""
 

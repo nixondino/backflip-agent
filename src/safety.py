@@ -164,12 +164,49 @@ def shares_a_word(text, other):
     return any(_alike(a, b) for a in _name_words(text) for b in _name_words(other))
 
 
+def clean_name(name):
+    """Some chat apps put a label such as "Contact info" before the name."""
+    return re.sub(r"^(contact info|group info|profile details)[\s:,]+(?=\S)", "", name, flags=re.IGNORECASE)
+
+
+def is_own_chat(name):
+    return "(you)" in name.lower() or "message yourself" in name.lower()
+
+
+def means_own_chat(text):
+    return bool(re.search(r"\b(myself|my own|my chat|my number|to me|me|you)\b", text, re.IGNORECASE))
+
+
+def same_number(text, name):
+    """True if a phone number in the text is also in the name, whatever the spacing."""
+    digits = re.sub(r"\D", "", name)
+    return any(re.sub(r"\D", "", number)[-10:] in digits for number in re.findall(r"\+?\d[\d ()-]{5,}\d", text))
+
+
+def match_chat(who, name):
+    """How well a name on the screen fits the chat we want: 3 is exact, 0 is not at all."""
+    if means_own_chat(who):
+        return 3 if is_own_chat(name) else 0
+    if same_number(who, name):
+        return 3
+    wanted, words = re.findall(r"\w+", who.lower()), re.findall(r"\w+", name.lower())
+    if not wanted or not any(w.isalpha() for w in wanted) and len("".join(wanted)) > 6:
+        return 0
+    if wanted == words:
+        return 3
+    if len(words) >= len(wanted) and all(map(_alike, wanted, words)):
+        return 2
+    return 1 if all(any(_alike(w, other) for other in words) for w in wanted) else 0
+
+
 def open_chat(names, goal):
     """The name of the open chat, and whether the owner asked for that chat."""
+    names = [clean_name(name) for name in names]
     for name in names:
-        if "(you)" in name.lower() or "message yourself" in name.lower():
-            return name, bool(re.search(r"\b(myself|my own|my chat|to me)\b", goal, re.IGNORECASE))
-    asked_for = next((name for name in names if shares_a_word(name, goal)), None)
+        if is_own_chat(name):
+            return name, same_number(goal, name) or bool(
+                re.search(r"\b(myself|my own|my chat|my number|to me)\b", goal, re.IGNORECASE))
+    asked_for = next((name for name in names if shares_a_word(name, goal) or same_number(goal, name)), None)
     return asked_for or next(filter(_name_words, names), ""), bool(asked_for)
 
 
