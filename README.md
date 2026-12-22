@@ -8,7 +8,7 @@ A Windows desktop agent. You will give it a voice or text command, and it will l
 
 1. Install Python 3.12 from [python.org](https://www.python.org/downloads/).
 2. Double-click `setup.bat`. It installs the libraries into this folder only.
-3. Double-click `start.bat` to open Backflip.
+3. Double-click `start.bat` to open Backflip. After an update, it installs any new libraries by itself.
 
 API keys are not needed until phase 3. They go in the `.env` file that `setup.bat` creates. Open it with Notepad and paste each key after its `=`. Never share or commit that file.
 

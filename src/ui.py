@@ -31,8 +31,6 @@ class App:
         self.root = root = tk.Tk()
         root.title("Backflip")
         root.configure(bg=BG)
-        root.geometry("560x440")
-        root.minsize(540, 340)
         root.protocol("WM_DELETE_WINDOW", self.close)
 
         tk.Label(root, text="Backflip", bg=BG, fg=TEXT, font=(FONT, 18, "bold")).pack(
@@ -56,9 +54,15 @@ class App:
         self.entry.bind("<Return>", lambda _e: self._submit())
         self.entry.focus_set()
 
-        self.output = tk.Text(root, bg=PANEL, fg=TEXT, relief="flat", wrap="word", height=5,
+        self.output = tk.Text(root, bg=PANEL, fg=TEXT, relief="flat", wrap="word", width=40, height=8,
                               font=(FONT, 10), padx=12, pady=10, state="disabled")
         self.output.pack(fill="both", expand=True, padx=20, pady=10)
+
+        # Text is bigger at higher Windows display scaling, so measure instead of guessing.
+        root.update_idletasks()
+        width, height = root.winfo_reqwidth(), root.winfo_reqheight()
+        root.minsize(width, height)
+        root.geometry(f"{width}x{height + 120}")
 
         self._build_banner()
         root.after(30, self._drain)

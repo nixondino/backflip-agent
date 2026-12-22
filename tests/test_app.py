@@ -38,6 +38,13 @@ def press_stop_key():
         keys.release("q")
 
 
+def test_every_button_fits(backflip):
+    root = backflip.app.root
+    root.update()
+    assert root.winfo_width() >= root.winfo_reqwidth()
+    assert root.winfo_height() >= root.winfo_reqheight()
+
+
 def test_stop_key_halts_the_mouse(backflip):
     where = backflip.app.root.winfo_pointerxy  # pyautogui is not safe from two threads on Linux
     start = where()
