@@ -2,7 +2,7 @@
 
 A Windows desktop agent. I give it a voice or text command, it looks at my screen, then clicks, types and scrolls until the task is done.
 
-Status: phase 1 works on Windows. Phase 2 is built and waiting to be tested there.
+Status: phase 1 works on Windows. Phase 2 works too. Phase 3 is built and waiting to be tested there.
 
 ## 1. Goals
 
@@ -30,7 +30,7 @@ Status: phase 1 works on Windows. Phase 2 is built and waiting to be tested ther
 | GPU | Do not depend on it |
 | Budget | Free API tiers first |
 | Groq free limits (checked 22 Dec 2026) | 10 requests/min, 100/day, 8,000 tokens/min on the Qwen vision model. One image = 2,048 tokens, so about 3 screenshots/min |
-| Gemini free limits | Vary by model. Check in AI Studio before choosing one |
+| Gemini free limits (third-party readings, Sep and Oct 2026) | Flash-Lite: about 15 requests/min and 500/day. Flash 3.8: about 5/min and 20/day. Google shows the real numbers in AI Studio |
 
 ## 3. Tech choices
 
@@ -43,7 +43,7 @@ Status: phase 1 works on Windows. Phase 2 is built and waiting to be tested ther
 | Finding buttons | `uiautomation` | Reads real button names and positions, so fewer misclicks |
 | Hotkeys | `pynput` | Global stop key and push-to-talk |
 | Microphone | `sounddevice` | Records voice clips |
-| Screen reading and decisions | Gemini Flash model | Free tier, accepts images |
+| Screen reading and decisions | Gemini Flash-Lite, `gemini-3.5-flash-lite` | Free tier, accepts images. Flash is smarter but its free limit is too low for daily use |
 | Speech to text | Groq `whisper-large-v3-turbo` | Fast, free tier |
 | Backup vision model | Groq `qwen/qwen3.8-27b` | Used when Gemini hits its limit |
 | Window, pop-up, drawing | `tkinter` | Included with Python, low memory. Drawing uses a see-through window that clicks pass through |

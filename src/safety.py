@@ -36,6 +36,25 @@ class StopSwitch:
         if self._event.wait(seconds):
             raise Stopped()
 
+    def wait_for(self, func):
+        """Runs something slow, such as a web request, but gives up on it when stopped."""
+        done, box = threading.Event(), {}
+
+        def work():
+            try:
+                box["result"] = func()
+            except Exception as error:
+                box["error"] = error
+            done.set()
+
+        threading.Thread(target=work, daemon=True).start()
+        while not done.wait(0.05):
+            self.check()
+        self.check()
+        if "error" in box:
+            raise box["error"]
+        return box["result"]
+
 
 def _has_word(text, words):
     return next(
@@ -76,6 +95,8 @@ class Blocklist:
             return "it is Backflip's own window"
         if process in COMMAND_WINDOWS or (process == "explorer.exe" and window.title == "Run"):
             return "it could run commands or change Windows security"
+        if process == "explorer.exe" and window.title == "Program Manager":
+            return "it is the desktop, and a picture of it would show every open window"
         if process in self._processes:
             return f"{window.process} is on your blocked list"
         word = _has_word(window.title, self._words)

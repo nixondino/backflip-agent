@@ -90,3 +90,32 @@ def test_confirm(backflip, how, expected):
     assert pump(backflip, lambda: result)
     assert result == [expected]
     assert pump(backflip, lambda: app._confirm is None)
+
+
+def test_typed_answer(backflip):
+    app, result = backflip.app, []
+    threading.Thread(target=lambda: result.append(app.ask_text("Which colour?")), daemon=True).start()
+    assert pump(backflip, lambda: app._confirm)
+    popup = app._confirm[0]
+    entry = next(w for w in popup.winfo_children() if w.winfo_class() == "Entry")
+    entry.insert(0, "blue")
+    entry.focus_force()
+    entry.event_generate("<Return>")
+    assert pump(backflip, lambda: result)
+    assert result == ["blue"]
+
+
+def test_command_reaches_the_ai_and_shows_the_result(backflip, monkeypatch):
+    from src import actions
+
+    class AI:
+        def decide(self, system, text, image, schema, switch):
+            assert "say hello" in text
+            return {"reason": "ok", "action": "done", "summary": "Hello there", "risk": "low"}
+
+    monkeypatch.setattr(actions.Hands, "observe", lambda self: (_ for _ in ()).throw(actions.Refused("x")))
+    backflip.provider = AI()
+    backflip.on_command("say hello")
+    shown = lambda: "Backflip: Hello there" in backflip.app.output.get("1.0", "end")
+    assert pump(backflip, shown, 10)
+    assert pump(backflip, lambda: backflip.app.root.state() == "normal")

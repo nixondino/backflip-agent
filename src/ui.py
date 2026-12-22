@@ -94,6 +94,20 @@ class App:
 
     def ask(self, question):
         """Waits for Yes or No. Closing, stopping or no answer all mean No."""
+        return self._wait_for_answer(question, False, self.confirm_timeout)
+
+    def ask_text(self, question):
+        """Waits for a typed answer. Returns None if there is none."""
+        return self._wait_for_answer(question, True, 300) or None
+
+    def minimise(self):
+        """Gets out of the way, so that the user's own window is the active one."""
+        self.run_on_ui(self.root.iconify)
+
+    def bring_back(self):
+        self.run_on_ui(self._bring_back)
+
+    def _wait_for_answer(self, question, typed, timeout):
         answered, answer = threading.Event(), []
 
         def finish(value):
@@ -101,8 +115,8 @@ class App:
                 answer.append(value)
                 answered.set()
 
-        self.run_on_ui(self._show_confirm, question, finish)
-        if not answered.wait(self.confirm_timeout):
+        self.run_on_ui(self._show_confirm, question, finish, typed)
+        if not answered.wait(timeout):
             finish(False)
             self.cancel_confirm()
         return answer[0]
@@ -142,10 +156,14 @@ class App:
         self.banner.lift()
         hide_from_screenshots(self.banner)
 
-    def _show_confirm(self, question, finish):
+    def _bring_back(self):
+        self.root.deiconify()
+        self.root.lift()
+
+    def _show_confirm(self, question, finish, typed=False):
         self._cancel_confirm()
         popup = tk.Toplevel(self.root, bg=BG)
-        popup.title("Backflip needs your OK")
+        popup.title("Backflip has a question" if typed else "Backflip needs your OK")
         popup.attributes("-topmost", True)
         popup.resizable(False, False)
 
@@ -158,17 +176,26 @@ class App:
         popup.protocol("WM_DELETE_WINDOW", lambda: close(False))
         tk.Label(popup, text=question, bg=BG, fg=TEXT, font=(FONT, 11), wraplength=360,
                  justify="left").pack(padx=24, pady=(20, 14), anchor="w")
+        if typed:
+            focus = tk.Entry(popup, bg=PANEL, fg=TEXT, insertbackground=TEXT, relief="flat",
+                             font=(FONT, 11), width=40)
+            focus.pack(padx=24, pady=(0, 14), fill="x", ipady=6)
+            focus.bind("<Return>", lambda _e: close(focus.get().strip()))
         row = tk.Frame(popup, bg=BG)
         row.pack(padx=24, pady=(0, 20), anchor="e")
-        no = _button(row, "No", lambda: close(False))
+        no = _button(row, "Cancel" if typed else "No", lambda: close(False))
         no.pack(side="left", padx=(0, 8))
-        _button(row, "Yes, do it", lambda: close(True), ACCENT).pack(side="left")
+        _button(row, "Answer" if typed else "Yes, do it",
+                lambda: close(focus.get().strip() if typed else True), ACCENT).pack(side="left")
+        if not typed:
+            focus = no  # a stray key press must never mean Yes
         popup.bind("<Escape>", lambda _e: close(False))
         popup.update_idletasks()
         x = (popup.winfo_screenwidth() - popup.winfo_reqwidth()) // 2
         y = (popup.winfo_screenheight() - popup.winfo_reqheight()) // 3
         popup.geometry(f"+{x}+{y}")
-        no.focus_set()  # a stray key press must never mean Yes
+        popup.lift()
+        focus.focus_force()
 
     def _cancel_confirm(self):
         if self._confirm:

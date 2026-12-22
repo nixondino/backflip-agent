@@ -3,6 +3,7 @@ import threading
 
 from .config import keys_present, load_config, setup_logging
 from .hotkey import listen
+from .providers import ProviderError, make_provider
 from .safety import Blocklist, Stopped, StopSwitch
 from .ui import App
 from .windows import active_window, set_dpi_aware
@@ -16,6 +17,7 @@ class Backflip:
         self.switch = StopSwitch()
         self.blocklist = Blocklist(self.config)
         self.worker = None
+        self.provider = None  # made on the first command, then kept
         self.app = App(self.on_command, self.stop, self.on_test,
                        self.config["confirm"]["timeout_seconds"])
         self.hotkey = listen(self.config["hotkeys"]["stop"], self.stop)
@@ -35,12 +37,14 @@ class Backflip:
             self.log.info("start: %s", label)
             self.app.set_active(f"{label}  ·  Ctrl+Alt+Q stops")
             try:
-                func()
-                self.app.say(f"{label}: finished.")
+                self.app.say(func() or f"{label}: finished.")
                 self.log.info("finished: %s", label)
             except Stopped:
                 self.app.say(f"{label}: stopped.")
                 self.log.info("stopped: %s", label)
+            except ProviderError as error:
+                self.app.say(str(error))
+                self.log.warning("provider: %s", error)
             except Exception:
                 self.app.say(f"{label}: something went wrong. Details are in logs/backflip.log.")
                 self.log.exception("failed: %s", label)
@@ -52,7 +56,28 @@ class Backflip:
 
     def on_command(self, text):
         self.app.say(f"You: {text}")
-        self.app.say("I can't act on commands yet. The AI is added in phase 3.")
+        self.start_task("Working", lambda: self._work_on(text))
+
+    def _work_on(self, goal):
+        self.app.set_active("Getting ready  ·  Ctrl+Alt+Q stops")
+        from .actions import Hands
+        from .agent import Agent
+        if not self.provider:
+            keys_present()  # reads .env again, in case a key was just added
+            self.provider = make_provider(self.config)
+
+        def show(step):
+            self.app.say(f"  {step}")
+            self.app.set_active(f"{step[:70]}  ·  Ctrl+Alt+Q stops")
+
+        hands = Hands(self.switch, self.blocklist, self.app.ask, self.config["apps"])
+        agent = Agent(hands, self.provider, self.app.ask_text, show, self.config["ai"]["max_steps"])
+        self.app.minimise()
+        try:
+            self.switch.sleep(0.5)
+            return f"Backflip: {agent.run(goal)}"
+        finally:
+            self.app.bring_back()
 
     def on_test(self, name):
         if name == "stop":
@@ -93,9 +118,9 @@ class Backflip:
         self.hotkey.start()
         keys = keys_present()
         missing = [name.title() for name, found in keys.items() if not found]
-        self.app.say("Phase 2: mouse and keyboard. Use the test buttons below.")
+        self.app.say("Type what you want done, then press Enter.")
         if missing:
-            self.app.say(f"No {' or '.join(missing)} key in .env yet. That is fine until phase 3.")
+            self.app.say(f"No {' or '.join(missing)} key in .env yet. Commands need the Gemini key.")
         try:
             self.app.run()
         finally:

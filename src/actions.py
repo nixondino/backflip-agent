@@ -24,6 +24,10 @@ class Refused(Exception):
     """The safety rules or the user said no."""
 
 
+class Declined(Refused):
+    """The user answered No in the confirm popup."""
+
+
 @dataclass
 class Observation:
     """What the agent saw just before it chose an action."""
@@ -147,9 +151,17 @@ class Hands:
             self.switch.sleep(action["seconds"])
             return
         if kind == "open_app":
+            before = self.system.active_window()
             self.open_app(action["name"])
+            for _ in range(20):  # wait up to 5 seconds for its window
+                self.switch.sleep(0.25)
+                now = self.system.active_window()
+                if now and (not before or now.hwnd != before.hwnd):
+                    break
             return
 
+        if not seen or not seen.window:
+            raise Refused("There is no window I can use")
         window = self._same_window(seen)
         target = seen.control(action.get("control_id")) if kind in CLICKS else None
         self._check_rules(action, window, target)
@@ -201,7 +213,7 @@ class Hands:
         if verdict == "ask":
             if not self.ask(describe(action, name, window)):
                 self.switch.check()
-                raise Refused("You said no")
+                raise Declined("You said no")
             self.system.focus(window)
             self.switch.sleep(0.3)
 

@@ -2,7 +2,7 @@
 
 A Windows desktop agent. You will give it a voice or text command, and it will look at the screen and use the mouse and keyboard to do the job. The full design is in [PLAN.md](PLAN.md).
 
-**Status: phase 2 of 7.** It can read a window and use the mouse and keyboard safely. It cannot follow commands yet.
+**Status: phase 3 of 7.** It follows typed commands using Gemini. Voice comes later.
 
 ## Set up
 
@@ -10,7 +10,13 @@ A Windows desktop agent. You will give it a voice or text command, and it will l
 2. Double-click `setup.bat`. It installs the libraries into this folder only.
 3. Double-click `start.bat` to open Backflip. After an update, it installs any new libraries by itself.
 
-API keys are not needed until phase 3. They go in the `.env` file that `setup.bat` creates. Open it with Notepad and paste each key after its `=`. Never share or commit that file.
+API keys go in the `.env` file that `setup.bat` creates. Open it with Notepad and paste each key after its `=`. Never share or commit that file.
+
+## Use it
+
+Type a command, such as "Open Notepad and write a shopping list", and press Enter. Backflip shrinks to the taskbar while it works and comes back with the result. `Ctrl+Alt+Q` stops it at any time.
+
+While it works, Backflip sends Google your command, a picture of the active window, its title and the names of its buttons. On the free tier, Google may use that to improve its products. Apps on the blocked list are never captured.
 
 ## Test it
 

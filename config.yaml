@@ -3,6 +3,15 @@
 hotkeys:
   stop: "<ctrl>+<alt>+q"
 
+ai:
+  provider: gemini
+  max_steps: 25
+  gemini:
+    # Tried in order. The next one is used when a free limit runs out.
+    # Flash-Lite allows about 500 free requests a day. The smarter gemini-3.8-flash allows only about 20.
+    # Your own limits: https://aistudio.google.com/rate-limit
+    models: [gemini-3.5-flash-lite, gemini-3.1-flash-lite]
+
 # Apps it may open. A name like "whatsapp:" opens the installed app.
 apps:
   notepad: notepad.exe
