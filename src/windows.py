@@ -27,6 +27,7 @@ if ON_WINDOWS:
     for func, result, args in (
         (user32.GetForegroundWindow, w.HWND, []),
         (user32.SetForegroundWindow, w.BOOL, [w.HWND]),
+        (user32.PostMessageW, w.BOOL, [w.HWND, w.UINT, w.WPARAM, w.LPARAM]),
         (user32.IsIconic, w.BOOL, [w.HWND]),
         (user32.ShowWindow, w.BOOL, [w.HWND, ctypes.c_int]),
         (user32.mouse_event, None, [w.DWORD, w.DWORD, w.DWORD, w.DWORD, ctypes.c_size_t]),
@@ -164,6 +165,20 @@ def focus(window):
         time.sleep(0.1)
         if user32.GetForegroundWindow() == window.hwnd:
             return True
+    return False
+
+
+def close(window):
+    """Asks a window to close, like its X button. It can still ask about unsaved work."""
+    user32.PostMessageW(window.hwnd, 0x10, 0, 0)  # WM_CLOSE
+
+
+def go_to_last_used():
+    """Brings the user's own window forward. After ours is minimised, Windows can
+    leave it as the active one even though it cannot be seen."""
+    for window in open_windows():
+        if not user32.IsIconic(window.hwnd):
+            return focus(window)
     return False
 
 

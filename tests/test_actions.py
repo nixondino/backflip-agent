@@ -221,6 +221,43 @@ def test_app_that_never_appears(desk, monkeypatch):
     assert desk.system.window.hwnd == 1
 
 
+CHROME = [info("Notepad tips - Google Chrome", "chrome.exe", 21), info("News - Google Chrome", "chrome.exe", 22)]
+
+
+@pytest.mark.parametrize("name,ids", [("google chrome", [21, 22]), ("chrome", [21, 22]), ("browser", [21, 22]),
+                                      ("notepad", [23]), ("calculator", [24]), ("whatsapp", [25])])
+def test_close_app(desk, monkeypatch, name, ids):
+    monkeypatch.setattr(desk.switch, "sleep", lambda seconds: None)
+    desk.system.windows = [*CHROME, info("list - Notepad", "Notepad.exe", 23),
+                           info("Calculator", "ApplicationFrameHost.exe", 24), info("WhatsApp", "WhatsApp.Root.exe", 25)]
+    closed = []
+
+    def close(window):
+        closed.append(window.hwnd)
+        desk.system.windows = [w for w in desk.system.windows if w.hwnd != window.hwnd]
+
+    monkeypatch.setattr(desk.system, "close", close, raising=False)
+    with pytest.raises(Refused, match="You said no"):
+        desk.perform({"action": "close_app", "name": name}, None)
+    assert not closed and "I want to close" in desk.asked[0]
+    desk.ask = lambda question: True
+    assert "it is closed" in desk.perform({"action": "close_app", "name": name}, None)
+    assert closed == ids
+    with pytest.raises(Refused, match="No window of"):
+        desk.perform({"action": "close_app", "name": name}, None)
+
+
+def test_app_that_stays_open_is_not_called_closed(desk, monkeypatch):
+    monkeypatch.setattr(desk.switch, "sleep", lambda seconds: None)
+    monkeypatch.setattr(desk.system, "close", lambda window: None, raising=False)
+    desk.ask = lambda question: True
+    desk.system.windows = [info("list - Notepad", "Notepad.exe", 23), info("My bank", "bank.exe", 26)]
+    with pytest.raises(Refused, match="still open"):
+        desk.perform({"action": "close_app", "name": "Notepad"}, None)
+    with pytest.raises(Refused, match="off limits"):
+        desk.perform({"action": "close_app", "name": "bank"}, None)
+
+
 CHAT = WindowInfo("WhatsApp", "WhatsApp.Root.exe", 1, 99, RECT)
 
 

@@ -74,6 +74,7 @@ Confirm model names and limits in the official docs at build time, because they 
 | `scroll` | `direction`, `amount` |
 | `open_app` | `name` (from `config.yaml` or the Start menu, without command-line tools) |
 | `wait` | `seconds` (max 10) |
+| `close_app` | `name`. It asks, closes, and checks that it is gone |
 | `open_chat`, `send_message` | `name`, `text`. Fixed steps in code. It asks before sending |
 | `find_file` | `name`. It returns file names only |
 | `attach_file` | `file_id`. Only in a chat, and it does not send |

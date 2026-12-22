@@ -10,7 +10,7 @@ from PIL import Image
 
 pytest.importorskip("pyautogui", exc_type=Exception)
 from src.actions import Declined, Observation, Refused
-from src.agent import SCHEMA, Agent
+from src.agent import CHECK, SCHEMA, Agent
 from src.config import load_config
 from src.controls import Control
 from src.providers import ProviderError, base, gemini, groq, make_provider
@@ -43,6 +43,9 @@ class FakeHands:
         self.looks += 1  # every look shows something new
         return replace(self.seen, window=replace(self.seen.window, title=f"Note {self.looks}"))
 
+    def open_apps(self):
+        return ["notepad"]
+
     def focus(self, window):
         self.focused.append(window.title)
 
@@ -53,10 +56,17 @@ class FakeHands:
 
 
 class FakeAI:
-    def __init__(self, *answers):
+    def __init__(self, *answers, verdicts=()):
+        self.verdicts, self.checks = list(verdicts), []
         self.answers, self.prompts, self.images, self.optional = list(answers), [], [], []
 
     def decide(self, system, text, image, schema, switch, picture_optional=False):
+        if schema is CHECK:
+            self.checks.append(text)
+            verdict = self.verdicts.pop(0) if self.verdicts else True
+            if isinstance(verdict, Exception):
+                raise verdict
+            return {"done": verdict, "why": "It is still open."}
         self.prompts.append(text)
         self.optional.append(picture_optional)
         self.images.append(image)
@@ -124,6 +134,21 @@ def test_opening_twice_then_asking_is_not_a_dead_end():
     reply, hands = run(FakeAI(opening, opening, question, opening, DONE), FakeHands(static=True))
     assert reply == "All done" and hands.done == ["open_app"] * 3
     assert hands.focused == ["Note"]
+
+
+def test_result_is_checked_before_it_says_done():
+    ai = FakeAI(DONE, CLICK, DONE, verdicts=[False, True])
+    reply, hands = run(ai)
+    assert reply == "All done" and hands.done == ["click"] and len(ai.checks) == 2
+    assert "it did nothing" in ai.checks[0] and "still open" in ai.prompts[1]
+    assert run(FakeAI(DONE, verdicts=[False, False]))[0] == "I don't think that worked. It is still open."
+    assert "couldn't double-check" in run(FakeAI(DONE, verdicts=[ProviderError("no")]))[0]
+
+
+def test_failed_step_is_shown_to_the_checker():
+    ai = FakeAI(CLICK, DONE, verdicts=[False, False])
+    assert "don't think that worked" in run(ai, FakeHands(Refused("No window")))[0]
+    assert "NOT DONE: No window" in ai.checks[0] and "notepad" in ai.checks[0]
 
 
 def test_never_says_sent_while_the_message_is_in_the_box():

@@ -59,6 +59,22 @@ def _is_search(box):
     return bool(box) and "search" in box[0].lower()
 
 
+def app_name(window):
+    """Store apps all share one process, so their title is the name."""
+    if window.process.lower() == "applicationframehost.exe":
+        return window.title.lower()
+    return re.sub(r"(\.root)?\.exe$", "", window.process.lower())
+
+
+def is_app(window, name):
+    """True if this window belongs to the app. A web page that only mentions it does not count."""
+    if name in ("browser", "the browser", "web browser", "internet"):
+        return window.process.lower() in BROWSERS
+    app, title = app_name(window), window.title.lower()
+    return (app in name.split() or title == name or title.endswith((f"- {name}", f"\u2013 {name}", f"\u2014 {name}"))
+            or len(name) > 3 and app.startswith(name.replace(" ", "")))
+
+
 def _number(value, low, high):
     return isinstance(value, (int, float)) and not isinstance(value, bool) and low <= value <= high
 
@@ -96,6 +112,8 @@ def validate(action, seen, apps):
     elif kind == "open_app":
         need(isinstance(action.get("name"), str) and action["name"].lower() in apps,
              "That app is not on the allowed list")
+    elif kind == "close_app":
+        need(isinstance(action.get("name"), str) and len(action["name"].strip()) > 1, "name is missing")
     elif kind in ("open_chat", "send_message"):
         need(isinstance(action.get("name"), str) and action["name"].strip(), "name is missing: who is the chat with?")
         need(len(action["name"]) <= 60, "name is too long")
@@ -210,7 +228,9 @@ class Hands:
             return
         if kind == "open_app":
             self._open_in_front(action["name"].lower())
-            return
+            return "It is open and in front."
+        if kind == "close_app":
+            return self._close(action["name"].strip().lower())
 
         if not seen or not seen.window:
             raise Refused("There is no window I can use")
@@ -376,6 +396,39 @@ class Hands:
                 self.switch.sleep(0.7)  # it still has to draw itself
                 return
         raise Refused(f"{name} did not come to the front")
+
+    def open_apps(self):
+        """The names of the apps that have a window, without window titles."""
+        return sorted({app_name(w) for w in self.system.open_windows()})
+
+    def _close(self, name):
+        """Closes every window of an app after asking, and checks that they are gone."""
+        matching = [w for w in self.system.open_windows() if is_app(w, name)]
+        wanted = [w for w in matching if not self.blocklist.reason(w)]
+        if not wanted:
+            if matching:
+                raise Refused(f"{name} is off limits, so the owner has to close it")
+            raise Refused(f"No window of {name} is open. Apps with a window: {', '.join(self.open_apps()) or 'none'}")
+        titles = "\n".join(f"- {w.title[:70] or w.process}" for w in wanted[:8])
+        more = f"\n- and {len(wanted) - 8} more" if len(wanted) > 8 else ""
+        self.switch.check()
+        if not self.ask(f"I want to close:\n\n{titles}{more}\n\nGo ahead?"):
+            self.switch.check()
+            raise Declined("You said no")
+        self.switch.check()
+        for window in wanted:
+            self.system.close(window)
+        ids, left = {w.hwnd for w in wanted}, wanted
+        for _ in range(32):  # up to 8 seconds
+            self.switch.sleep(0.25)
+            left = [w for w in self.system.open_windows() if w.hwnd in ids]
+            if not left:
+                break
+        log.info("close: %s of %s windows closed", len(wanted) - len(left), len(wanted))
+        if left:
+            self.system.focus(left[0])
+            raise Refused(f"{len(left)} window of {name} is still open. It may be asking about unsaved work")
+        return "Checked: it is closed."
 
     def _same_window(self, seen):
         window = self._allowed_window()

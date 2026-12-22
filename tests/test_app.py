@@ -142,7 +142,8 @@ def test_drawing_is_not_covered_by_our_window(backflip, monkeypatch):
 
     class AI:
         steps = [{"action": "draw", "x": 500, "y": 500, "shape": "circle", "text": "Here"},
-                 {"action": "done", "summary": "It is the round one"}]
+                 {"action": "done", "summary": "It is the round one"},
+                 {"done": True, "why": "It was marked"}]
 
         def decide(self, *args, **kwargs):
             return {"reason": "ok", "risk": "low", **self.steps.pop(0)}

@@ -12,7 +12,7 @@ from .research import Researcher
 from .safety import Blocklist, Stopped, StopSwitch
 from .ui import App
 from .usage import Usage
-from .windows import active_window, set_dpi_aware
+from .windows import active_window, go_to_last_used, set_dpi_aware
 
 
 class Backflip:
@@ -173,8 +173,10 @@ class Backflip:
         if in_the_way:
             self.app.minimise()
         try:
-            for _ in range(20):  # wait up to 2 seconds for the user's own window to come forward
+            for turn in range(20):  # wait up to 2 seconds for the user's own window to come forward
                 self.switch.sleep(0.1)
+                if turn == 5:
+                    go_to_last_used()
                 window = active_window()
                 if window and window.pid != os.getpid():
                     break
