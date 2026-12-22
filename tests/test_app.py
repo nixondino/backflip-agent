@@ -132,3 +132,25 @@ def test_command_reaches_the_ai_and_shows_the_result(backflip, monkeypatch):
     shown = lambda: "Backflip: Hello there" in backflip.app.output.get("1.0", "end")
     assert pump(backflip, shown, 10)
     assert pump(backflip, lambda: backflip.app.root.state() == "normal")
+
+
+def test_drawing_is_not_covered_by_our_window(backflip, monkeypatch):
+    from src import actions, windows
+    seen = actions.Observation(windows.WindowInfo("Note", "notepad.exe", 1, 5, (0, 0, 500, 500)))
+    monkeypatch.setattr(actions.Hands, "observe", lambda self: seen)
+    monkeypatch.setattr(actions.Hands, "_same_window", lambda self, seen: seen.window)
+
+    class AI:
+        steps = [{"action": "draw", "x": 500, "y": 500, "shape": "circle", "text": "Here"},
+                 {"action": "done", "summary": "It is the round one"}]
+
+        def decide(self, *args, **kwargs):
+            return {"reason": "ok", "risk": "low", **self.steps.pop(0)}
+
+    backflip.provider = AI()
+    back = []
+    monkeypatch.setattr(backflip.app, "bring_back", lambda: back.append(1))
+    backflip.on_command("where is it")
+    assert pump(backflip, lambda: backflip.app.card.window, 10)
+    assert pump(backflip, lambda: not backflip.worker.is_alive())
+    assert not back

@@ -110,7 +110,13 @@ class Backflip:
             self.app.say(f"  {step}")
             self.app.set_active(f"{step[:70]}  ·  Ctrl+Alt+Q stops")
 
-        hands = Hands(self.switch, self.blocklist, self.app.ask, self.config["apps"], draw=self.app.draw)
+        drawings = []
+
+        def draw(*what):
+            drawings.append(what)
+            self.app.draw(*what)
+
+        hands = Hands(self.switch, self.blocklist, self.app.ask, self.config["apps"], draw=draw)
         agent = Agent(hands, self.provider, self.app.ask_text, show, self.config["ai"]["max_steps"])
         window = active_window()
         in_the_way = not window or window.pid == os.getpid()
@@ -122,9 +128,12 @@ class Backflip:
                 window = active_window()
                 if window and window.pid != os.getpid():
                     break
-            return f"Backflip: {agent.run(goal)}"
+            reply = agent.run(goal)
+            if drawings:
+                self.app.show_reply(reply)
+            return f"Backflip: {reply}"
         finally:
-            if in_the_way:
+            if in_the_way and not drawings:  # our window would cover what was marked
                 self.app.bring_back()
             self.app.set_note(self.usage.text())
 
