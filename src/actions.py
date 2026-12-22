@@ -20,6 +20,7 @@ pyautogui.PAUSE = 0
 GRAB_PIXELS = 40
 CLICKS = ("click", "double_click", "right_click")
 BROWSERS = ("chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe")
+CHAT_APPS = ("whatsapp", "telegram", "discord", "signal", "messenger", "teams", "slack")  # the first is the usual one
 SHAPES = ("circle", "box", "arrow")
 
 
@@ -237,15 +238,14 @@ class Hands:
         if kind == "close_app":
             return self._close(action["name"].strip().lower())
 
-        if not seen or not seen.window:
-            raise Refused("There is no window I can use")
-        window = self._same_window(seen)
         if kind in ("open_chat", "send_message"):
-            if not self.blocklist.is_chat(window) or window.process.lower() in BROWSERS:
-                raise Refused(f"{kind} only works in a chat app, so open the app first")
+            window = self._chat_app()
             if kind == "open_chat":
                 return chats.open_chat(self, window, action["name"].strip())
             return chats.send_message(self, window, action["name"].strip(), action["text"].strip())
+        if not seen or not seen.window:
+            raise Refused("There is no window I can use")
+        window = self._same_window(seen)
         if kind == "draw":
             target = seen.control(action.get("control_id"))
             if target:
@@ -405,6 +405,24 @@ class Hands:
     def open_apps(self):
         """The names of the apps that have a window, without window titles."""
         return sorted({app_name(w) for w in self.system.open_windows()})
+
+    def _chat_app(self):
+        """The window of the chat app the owner means. Opens it if it is not in front."""
+        goal = self.goal.lower()
+        named = next((n for n in CHAT_APPS if re.search(rf"\b{n}\b", goal)), None)
+        window = self.system.active_window()
+        if (window and not self.blocklist.reason(window) and self.blocklist.is_chat(window)
+                and window.process.lower() not in BROWSERS and (not named or named in app_name(window))):
+            return window
+        app = next((a for a in sorted(self.apps, key=len) if (named or CHAT_APPS[0]) in a), None)
+        if not app:
+            raise CannotDo(f"I can't find {(named or CHAT_APPS[0]).capitalize()} on this PC. Nothing was sent.")
+        self._open_in_front(app)
+        window = self._allowed_window()
+        if not self.blocklist.is_chat(window) or window.process.lower() in BROWSERS:
+            raise Refused(f"{app} did not come to the front")
+        screen.wait_until_still(window.rect, self.switch)
+        return self._allowed_window()
 
     def _close(self, name):
         """Closes every window of an app after asking, and checks that they are gone."""

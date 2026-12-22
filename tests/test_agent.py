@@ -57,7 +57,7 @@ class FakeHands:
 
 class FakeAI:
     def __init__(self, *answers, verdicts=()):
-        self.verdicts, self.checks = list(verdicts), []
+        self.verdicts, self.checks, self.schemas = list(verdicts), [], []
         self.answers, self.prompts, self.images, self.optional = list(answers), [], [], []
 
     def decide(self, system, text, image, schema, switch, picture_optional=False):
@@ -67,6 +67,7 @@ class FakeAI:
             if isinstance(verdict, Exception):
                 raise verdict
             return {"done": verdict, "why": "It is still open."}
+        self.schemas.append(schema)
         self.prompts.append(text)
         self.optional.append(picture_optional)
         self.images.append(image)
@@ -101,7 +102,7 @@ def test_bad_answer_gets_one_more_try():
     assert run(ai)[0] == "All done"
     assert "not usable" in ai.prompts[1]
     reply, hands = run(FakeAI(ValueError("not JSON")))
-    assert "unusable" in reply and not hands.done
+    assert "an answer I can't use" in reply and not hands.done
 
 
 def test_endings():
@@ -143,6 +144,15 @@ def test_result_is_checked_before_it_says_done():
     assert "it did nothing" in ai.checks[0] and "still open" in ai.prompts[1]
     assert run(FakeAI(DONE, verdicts=[False, False]))[0] == "I don't think that worked. It is still open."
     assert "couldn't double-check" in run(FakeAI(DONE, verdicts=[ProviderError("no")]))[0]
+
+
+def test_missing_words_are_insisted_on():
+    incomplete = {"reason": "x", "action": "send_message", "name": "Asha", "risk": "low"}
+    ai = FakeAI(incomplete, {**incomplete, "text": "hello"}, DONE)
+    assert run(ai)[1].done == ["send_message"]
+    assert "text" not in ai.schemas[0]["required"]
+    assert {"name", "text"} <= set(ai.schemas[1]["required"])
+    assert ai.schemas[1]["properties"]["action"]["enum"] == ["send_message"] and "text" not in ai.schemas[2]["required"]
 
 
 def test_the_real_problem_is_told():

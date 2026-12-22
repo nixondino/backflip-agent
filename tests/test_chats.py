@@ -54,8 +54,10 @@ class FakeApp:
     def typing_into_password(self):
         return False
 
+    window = WINDOW
+
     def active_window(self):
-        return WINDOW
+        return self.window
 
     def focus(self, window):
         return True
@@ -90,7 +92,8 @@ def use(monkeypatch):
     def start(app, goal, answer=True):
         switch, asked = StopSwitch(), []
         monkeypatch.setattr(switch, "sleep", lambda seconds: None)
-        hands = Hands(switch, Blocklist(load_config()), lambda q: asked.append(q) or answer, {}, app, app)
+        hands = Hands(switch, Blocklist(load_config()), lambda q: asked.append(q) or answer,
+                      {"WhatsApp": "whatsapp:"}, app, app)
         monkeypatch.setattr(hands, "_click", app.click)
         monkeypatch.setattr(hands, "_type_letters", app.letters)
         for module in (chats.pyautogui,):
@@ -108,6 +111,25 @@ def test_sends_to_the_right_person(use):
     assert "left the box" in hands.do(action="send_message", name="Asha", text="hello")
     assert app.sent == [("Asha K", "hello")] and hands.draft == ""
     assert len(hands.asked) == 1 and "Open chat: Asha K" in hands.asked[0] and '"hello"' in hands.asked[0]
+
+
+@pytest.mark.parametrize("window", [None, WindowInfo("list - Notepad", "notepad.exe", 7, 70, (0, 0, 9, 9))])
+def test_opens_the_chat_app_itself(use, monkeypatch, window):
+    app, opened = FakeApp("Asha"), []
+    app.window = window
+    hands = use(app, "send hello to Asha")
+
+    def open_in_front(name):
+        opened.append(name)
+        app.window = WINDOW
+
+    monkeypatch.setattr(hands, "_open_in_front", open_in_front)
+    monkeypatch.setattr("src.actions.screen.wait_until_still", lambda rect, switch: None)
+    hands.perform({"action": "send_message", "name": "Asha", "text": "hello"}, None)
+    assert opened == ["whatsapp"] and app.sent == [("Asha", "hello")]
+    hands.goal, app.window = "send hello to Asha on Telegram", WINDOW
+    with pytest.raises(CannotDo, match="can't find Telegram"):
+        hands.do(action="send_message", name="Asha", text="hello")
 
 
 def test_saying_no_sends_nothing(use):

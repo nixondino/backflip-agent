@@ -174,7 +174,7 @@ def is_own_chat(name):
 
 
 def means_own_chat(text):
-    return bool(re.search(r"\b(myself|my own|my chat|my number|to me|me|you)\b", text, re.IGNORECASE))
+    return bool(re.search(r"\b(myself|my ?self|my own|my chat|my number|to me|me|you)\b", text, re.IGNORECASE))
 
 
 def same_number(text, name):
@@ -205,7 +205,7 @@ def open_chat(names, goal):
     for name in names:
         if is_own_chat(name):
             return name, same_number(goal, name) or bool(
-                re.search(r"\b(myself|my own|my chat|my number|to me)\b", goal, re.IGNORECASE))
+                re.search(r"\b(myself|my ?self|my own|my chat|my number|to me)\b", goal, re.IGNORECASE))
     asked_for = next((name for name in names if shares_a_word(name, goal) or same_number(goal, name)), None)
     return asked_for or next(filter(_name_words, names), ""), bool(asked_for)
 
