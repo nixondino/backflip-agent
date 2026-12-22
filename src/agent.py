@@ -22,6 +22,7 @@ SCHEMA = {
         "reason": {"type": "string", "description": "One short sentence for the user about this step"},
         "action": {"type": "string", "enum": KINDS},
         "control_id": {"type": "integer", "description": "For clicks and draw: the number of a listed control"},
+        "target": {"type": "string", "description": "For clicks: the name of the person, chat or button you mean to click"},
         "x": {"type": "number", "description": "For clicks with no matching control: 0 is left, 1000 is right"},
         "y": {"type": "number", "description": "For clicks with no matching control: 0 is top, 1000 is bottom"},
         "text": {"type": "string", "description": "For type_text, with real line breaks between lines. For draw: a short label"},
@@ -45,10 +46,10 @@ You get the owner's goal, the steps so far, and what the active window shows. Ch
 
 How to work:
 - Only these apps can be opened with open_app: {apps}. The browser opens on Google.
-- To click, use control_id when a listed control fits. Use x and y only when none does.
+- To click, use control_id only when the name in the list is what you want to click. Otherwise use x and y from the picture. Chat lists are often missing from the list of controls. Never guess a number.
 - Prefer the keyboard when it does several clicks at once, such as typing 12*3= in Calculator.
 - The owner may speak Tamil, English or a mix. Always write reason, question, summary and labels in English. Type text into apps in English too, unless the owner asks for Tamil or gives the exact words to type.
-- To send a chat message: open the chat app, open the right chat, check its name at the top, type the
+- To send a chat message: open the chat app, open the right chat, check that its name at the top is the person the owner asked for, type the
   message (the message box is ready as soon as a chat opens), then press enter. Typing alone does not send it. Typing is risk low and sending is risk high. If two chats could be meant, use ask_user.
 - To send a file: use find_file, open the right chat, use attach_file, then send it. If find_file gives several files
   that could be meant, use ask_user.
@@ -61,7 +62,7 @@ How to work:
 - Click a text box before typing in it. Check the picture to see whether the last step worked.
 - If a step is marked as changing nothing or not done, try a different way. Do not repeat it.
 - Do not type into a document that already has text unless the owner asked for that. If a text box is marked "has text", make a new page first (ctrl+n in Notepad).
-- Do not save, close, send, clear or change anything the owner did not ask for. If a question about that appears, choose Cancel or press esc.
+- Do not save, close, send, clear or change anything the owner did not ask for. If a question about that appears, choose Cancel or press esc. Never start a call unless the owner asked for a call.
 - Use ask_user when the goal is unclear, sounds misheard or makes no sense, or when you are stuck. Do not guess.
 - Use done as soon as the goal is reached, and never claim something you cannot see.
 
@@ -99,7 +100,7 @@ def _same(before, now):
 
 
 def _essence(action):
-    return {k: v for k, v in action.items() if k not in ("reason", "risk")}
+    return {k: v for k, v in action.items() if k not in ("reason", "risk", "target")}
 
 
 def picture_optional(seen, state):
@@ -137,6 +138,7 @@ class Agent:
 
     def run(self, goal):
         """Works on the goal and returns what to tell the user."""
+        self.hands.goal = goal
         self.notes = self.tools.recall(goal) if self.tools else []
         state = self.graph.invoke({"goal": goal, "steps": [], "failures": 0, "unchanged": 0, "tried": []},
                                   {"recursion_limit": self.max_steps * 3 + 5})
@@ -213,6 +215,7 @@ class Agent:
         if kind == "ask_user":
             answer = self.ask_text(action["question"])
             self.hands.switch.check()
+            self.hands.goal += f"\n{answer or ''}"
             if not answer:
                 return {"reply": "I needed an answer to go on, so I stopped."}
             if state["seen"]:

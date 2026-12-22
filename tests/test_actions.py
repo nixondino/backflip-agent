@@ -1,4 +1,5 @@
 """Uses the real mouse and keyboard on a small test window, with Windows' answers faked."""
+import threading
 import time
 import tkinter as tk
 
@@ -45,7 +46,10 @@ class FakeEyes:
     def typing_into_password(self):
         return self.password
 
-    box = None
+    box, names = None, ["Asha K", "Video call"]
+
+    def names_at_top(self, window):
+        return self.names
 
     def focused_box(self):
         return self.box() if callable(self.box) else self.box
@@ -223,11 +227,12 @@ CHAT = WindowInfo("WhatsApp", "WhatsApp.Root.exe", 1, 99, RECT)
 def in_window(desk, window, *controls):
     desk.system.window = desk.seen.window = window
     desk.eyes.controls = desk.seen.controls = list(controls)
+    desk.goal = "Send hello to Asha"
 
 
 def test_chat_message_is_shown_before_it_is_sent(desk):
     in_window(desk, CHAT)
-    desk.perform({"action": "click", "x": 200, "y": 500}, desk.seen)  # the chat list
+    desk.perform({"action": "click", "x": 134, "y": 500}, desk.seen)  # the chat list
     desk.perform({"action": "type_text", "text": "Hi\nthere"}, desk.seen)
     update(desk.root)
     assert desk.text.get("1.0", "end-1c") == "Hi\nthere" and not desk.asked
@@ -235,7 +240,7 @@ def test_chat_message_is_shown_before_it_is_sent(desk):
         desk.perform({"action": "press_keys", "keys": "enter", "reason": "Send it to Asha"}, desk.seen)
     assert "Hi\nthere" in desk.asked[0] and "Send it to Asha" in desk.asked[0]
     with pytest.raises(Refused):  # now even the left side has to be approved
-        desk.perform({"action": "click", "x": 200, "y": 500}, desk.seen)
+        desk.perform({"action": "click", "x": 134, "y": 500}, desk.seen)
     desk.ask = lambda question: True
     desk.perform({"action": "press_keys", "keys": "enter"}, desk.seen)
     assert desk.draft == ""
@@ -270,7 +275,7 @@ def test_clearing_asks_first(desk):
     for number in (1, 2):  # the clear button sits on top of the row
         desk.asked.clear()
         with pytest.raises(Refused):
-            desk.perform({"action": "click", "control_id": number}, desk.seen)
+            desk.perform({"action": "click", "control_id": number, "target": "Clear Asha"}, desk.seen)
         assert '"Clear"' in desk.asked[0]
     in_window(desk, WindowInfo("Calculator", "ApplicationFrameHost.exe", 1, 99, RECT), clear)
     desk.asked.clear()
@@ -283,11 +288,70 @@ def test_chat_list_moved_while_thinking(desk):
     in_window(desk, CHAT, row)
     desk.eyes.controls = [Control(1, "ListItem", "Ravi", row.rect)]
     with pytest.raises(Refused, match="Something else"):
-        desk.perform({"action": "click", "control_id": 1}, desk.seen)
+        desk.perform({"action": "click", "control_id": 1, "target": "Asha chat"}, desk.seen)
     desk.eyes.controls.append(Control(2, "ListItem", "Asha", (150, 200, 350, 240)))
-    desk.perform({"action": "click", "control_id": 1}, desk.seen)
+    desk.perform({"action": "click", "control_id": 1, "target": "Asha chat"}, desk.seen)
     update(desk.root)
     assert desk.clicks == [(1, 250, 220)]
+
+
+def test_a_call_is_never_clicked_by_mistake(desk):
+    call = Control(1, "Button", "Voice call", (300, 110, 340, 130))
+    in_window(desk, CHAT, call, Control(2, "Button", "End call", (150, 200, 190, 220)))
+    with pytest.raises(Refused, match="Voice call"):  # the wrong number for a person
+        desk.perform({"action": "click", "control_id": 1, "target": "Asha"}, desk.seen)
+    with pytest.raises(Refused, match="Voice call"):
+        desk.perform({"action": "click", "control_id": 1, "reason": "Click on Asha chat to open it"}, desk.seen)
+    assert not desk.asked
+    for action in ({"action": "click", "control_id": 1, "target": "Voice call"}, {"action": "click", "x": 550, "y": 60}):
+        desk.asked.clear()
+        with pytest.raises(Refused):
+            desk.perform(action, desk.seen)
+        assert '"Voice call"' in desk.asked[0]
+    desk.asked.clear()
+    desk.perform({"action": "click", "control_id": 2, "target": "End call"}, desk.seen)
+    update(desk.root)
+    assert not desk.asked and len(desk.clicks) == 1
+
+
+def test_wrong_chat_is_noticed(desk, tmp_path):
+    in_window(desk, CHAT)
+    desk.eyes.names = ["Ravi", "Video call"]
+    typing = {"action": "type_text", "text": "hello"}
+    with pytest.raises(Refused, match="looks like 'Ravi'"):
+        desk.perform(typing, desk.seen)
+    assert not desk.asked
+    with pytest.raises(Refused, match="You said no"):
+        desk.perform(typing, desk.seen)
+    assert 'the open chat is "Ravi"' in desk.asked[0]
+    desk.eyes.names = []
+    with pytest.raises(Refused):
+        desk.perform({"action": "press_keys", "keys": "enter"}, desk.seen)
+    assert "can't read which chat" in desk.asked[1]
+    file = tmp_path / "a.pdf"
+    file.write_text("x")
+    with pytest.raises(Refused, match="You said no"):
+        desk.attach(file, desk.seen)
+    update(desk.root)
+    assert desk.text.get("1.0", "end-1c") == ""
+
+
+def test_moving_the_mouse_to_answer_is_not_a_stop(desk):
+    in_window(desk, CHAT, Control(1, "Button", "Send", (300, 300, 340, 320)))
+
+    def answer(question):
+        def drift():
+            for i in range(25):
+                pyautogui.moveTo(150 + i * 8, 380)
+                time.sleep(0.03)
+        threading.Thread(target=drift, daemon=True).start()
+        desk.asked.append(question)
+        return True
+
+    desk.ask = answer
+    desk.perform({"action": "click", "control_id": 1, "target": "Send button"}, desk.seen)
+    update(desk.root)
+    assert desk.clicks == [(1, 320, 310)] and not desk.switch.is_stopped and "Open chat: Asha K" in desk.asked[0]
 
 
 def test_line_breaks_in_a_chat_use_shift(desk):

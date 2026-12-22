@@ -3,7 +3,7 @@ import copy
 import pytest
 
 from src.config import load_config
-from src.safety import Blocklist, Stopped, StopSwitch, review
+from src.safety import Blocklist, StopSwitch, Stopped, open_chat, review
 from src.windows import WindowInfo
 
 CONFIG = load_config()
@@ -63,3 +63,21 @@ def test_stop_switch():
         switch.sleep(10)
     switch.reset()
     switch.check()
+
+
+@pytest.mark.parametrize("names,goal,expected", [
+    (["Asha K", "Video call"], "send hello to Asha", ("Asha K", True)),
+    (["Menu", "Lakshmi"], "Send hi to Laxshmi", ("Lakshmi", True)),
+    (["Ravi", "WhatsApp"], "Open WhatsApp and send hello to Asha", ("Ravi", False)),
+    (["+00 1234 (You)"], "send hello to my own chat", ("+00 1234 (You)", True)),
+    (["+00 1234 (You)"], "send hello to Asha", ("+00 1234 (You)", False)),
+    (["Video call", "WhatsApp"], "send hello to Asha", ("", False)),
+])
+def test_open_chat(names, goal, expected):
+    assert open_chat(names, goal) == expected
+
+
+@pytest.mark.parametrize("name,expected", [("Voice call", "ask"), ("Video call", "ask"), ("Join", "ask"),
+                                           ("End call", "allow"), ("Calls", "allow"), ("Asha", "allow")])
+def test_calls(name, expected):
+    assert review({"action": "click"}, name, True) == expected

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from . import windows
 
 USEFUL = {
-    "ButtonControl", "CheckBoxControl", "ComboBoxControl", "DocumentControl", "EditControl",
+    "ButtonControl", "CheckBoxControl", "ComboBoxControl", "DataItemControl", "DocumentControl", "EditControl",
     "HyperlinkControl", "ListItemControl", "MenuItemControl", "RadioButtonControl",
     "SliderControl", "SplitButtonControl", "TabItemControl", "TreeItemControl",
 }
@@ -96,6 +96,33 @@ def focused_box():
             return item.Name or "", text.strip()
         except Exception:
             return None
+
+
+def names_at_top(window):
+    """What is written along the top of the window, right of any side list. In a
+    chat app that is where the name of the open chat is."""
+    import uiautomation as auto
+
+    left, top, right, bottom = window.rect
+    start, end = left + (right - left) * 0.26, top + (bottom - top) * 0.12
+    found, deadline = [], time.monotonic() + MAX_SECONDS
+    with auto.UIAutomationInitializerInThread():
+        waiting = deque([auto.ControlFromHandle(window.hwnd)])
+        while waiting and time.monotonic() < deadline:
+            item = waiting.popleft()
+            try:
+                r = item.BoundingRectangle
+                if r.bottom > r.top and (r.top > end or r.right < start):
+                    continue  # nothing inside it can be in the strip
+                x, y = (r.left + r.right) / 2, (r.top + r.bottom) / 2
+                if (item.Name and r.bottom > r.top and x >= start and y <= end and not item.IsOffscreen
+                        and item.ControlTypeName in ("TextControl", "ButtonControl", "HeaderControl", "GroupControl",
+                                                     "HyperlinkControl", "ImageControl", "CustomControl")):
+                    found.append(item.Name[:80])
+                waiting.extend(item.GetChildren())
+            except Exception:  # items can vanish while they are being read
+                continue
+    return found
 
 
 def read_text(window):

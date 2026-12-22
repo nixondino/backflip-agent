@@ -2,6 +2,7 @@
 import logging
 import math
 import os
+import re
 import subprocess
 from collections import deque
 from dataclasses import dataclass, field
@@ -10,7 +11,7 @@ import pyautogui
 from pynput import keyboard, mouse
 
 from . import controls, files, screen, windows
-from .safety import HARMLESS_IN_SETTINGS, Stopped, is_calculator_clear, is_settings, review, sends
+from .safety import HARMLESS_IN_SETTINGS, Stopped, is_calculator_clear, is_settings, open_chat, review, sends, shares_a_word
 
 log = logging.getLogger("backflip")
 
@@ -48,6 +49,10 @@ class Observation:
 def _area(control):
     left, top, right, bottom = control.rect
     return (right - left) * (bottom - top)
+
+
+def _words(text):
+    return set(re.findall(r"\w+", text.lower()))
 
 
 def _is_search(box):
@@ -148,6 +153,7 @@ class Hands:
         self.switch, self.blocklist, self.ask = switch, blocklist, ask
         self.apps = {name.lower(): path for name, path in apps.items()}
         self.system, self.eyes, self.draw = system, eyes, draw
+        self.goal, self._doubted = "", set()  # what the owner asked for, and chats that did not match it
         self.draft, self.attached = "", []  # what the agent has put in a chat but not sent
         self._keyboard, self._mouse = keyboard.Controller(), mouse.Controller()
 
@@ -201,6 +207,7 @@ class Hands:
         target = seen.control(action.get("control_id")) if kind in CLICKS else None
         in_chat = self.blocklist.is_chat(window)
         if target and in_chat:
+            self._meant(action, target)
             target = self._find_again(target, seen, window)
         box = self.eyes.focused_box() if in_chat else None
         approved = self._check_rules(action, window, target, box)
@@ -208,7 +215,7 @@ class Hands:
 
         if kind in CLICKS:
             self._click(kind, target.center if target else to_pixels(action["x"], action["y"], window.rect),
-                        window)
+                        window, approved)
         elif kind == "type_text":
             self._type(action["text"], seen)
         elif kind == "press_keys":
@@ -238,6 +245,31 @@ class Hands:
             return "The message left the box."
         return "I can't tell if it was sent. Check the picture before you say so." if meant_to_send else ""
 
+    def _meant(self, action, target):
+        """The model sometimes gives the number of the wrong control, such as a call
+        button instead of a person. So it also has to say what it means to click."""
+        wanted = action.get("target") or action.get("reason") or ""
+        if target.name and target.kind != "Edit" and not shares_a_word(wanted, target.name) and not (
+                _words(wanted) & _words(target.name) - {"chat", "chats", "the", "to", "a", "open", "click", "on", "and"}):
+            log.info("chat: wrong control, so not clicked: %s", target.kind)
+            raise Refused(f'Control {target.id} is {target.name!r}, not "{wanted[:80]}". Use the right number, or x and y')
+
+    def _check_chat(self, window):
+        """Returns a line about the open chat for the popup, and True if it is the one
+        the owner asked for. The first time it is not, the model has to look again."""
+        names = [] if window.process.lower() in BROWSERS else [*self.eyes.names_at_top(window), window.title]
+        name, right = open_chat(names, self.goal)
+        log.info("chat: name found: %s, asked for: %s", bool(name), right)
+        if right:
+            return f"Open chat: {name}", True
+        if not name:
+            return "CHECK FIRST: I can't read which chat is open.", False
+        if name not in self._doubted:
+            self._doubted.add(name)
+            raise Refused(f"The open chat looks like {name!r}, which is not in what the owner asked for. "
+                          "Open the right chat. If this is the right one, try the same step again")
+        return f'CHECK FIRST: the open chat is "{name}", which is not in what you asked for.', False
+
     def _find_again(self, target, seen, window):
         """Chat lists move while the model thinks, so check the item is still where it was."""
         def key(control):
@@ -261,6 +293,11 @@ class Hands:
             raise Refused("I only attach files in a chat, so open the chat first")
         if not path.is_file():
             raise Refused("That file is not there any more")
+        window = self._same_window(seen)
+        chat, right = self._check_chat(window)
+        if not right and not self._confirm(f"I want to attach a file here.\n\n{chat}\n\nFile: {path}\n\nGo ahead?",
+                                           window):
+            raise Declined("You said no")
         try:
             files.copy_file(path)
         except OSError as error:
@@ -327,15 +364,15 @@ class Hands:
                 name = (risky or next(c for c in under if c.name)).name
                 verdict = review(action, name, in_chat)
                 target = risky or next(c for c in under if c.name)
-            elif in_chat and action["x"] < 400 and not self.draft and not self.attached:
-                # The left side is the list of chats, and there is nothing of ours to send.
+            elif in_chat and 40 < action["x"] < 200 and not self.draft and not self.attached:
+                # That strip is the list of chats, left of any call buttons, and there is nothing of ours to send.
                 verdict = review(action, "chat list")
         elif action["action"] in CLICKS and in_chat:
             # A small button, such as a "clear" cross, can sit on top of a bigger item.
             x, y = target.center
             on_top = next((c for c in self.eyes.read_controls(window)
                            if c.rect[0] <= x < c.rect[2] and c.rect[1] <= y < c.rect[3]
-                           and _area(c) < _area(target) and review(action, c.name) != "allow"), None)
+                           and _area(c) < _area(target) and c.name and review(action, c.name, in_chat) != "allow"), None)
             if on_top and verdict == "allow":
                 name = on_top.name
                 verdict = review(action, name, in_chat)
@@ -350,29 +387,54 @@ class Hands:
                 raise Refused("I never type into password boxes")
             if password is None and verdict == "allow":
                 verdict = "ask"
+        chat = ""
+        if in_chat and verdict != "refuse" and not _is_search(box) and (
+                action["action"] == "type_text" or sends(action, name) or (verdict == "ask" and (self.draft or self.attached))):
+            chat, right = self._check_chat(window)
+            if not right:
+                verdict = "ask"
         if verdict == "refuse":
             raise Refused("My safety rules don't allow that")
         if verdict == "ask":
             message = self.draft if in_chat else ""
             if box and box[1] and not _is_search(box):
                 message = box[1]  # what is really in the box, not what we think we typed
-            answer = self.ask(describe(action, name, window, message, self.attached, in_chat))
-            log.info("asked before %s: %s", action["action"], "yes" if answer else "no")
-            if not answer:
-                self.switch.check()
+            if not self._confirm(describe(action, name, window, message, self.attached, in_chat, chat), window):
                 raise Declined("You said no")
-            self.system.focus(window)
-            self.switch.sleep(0.3)
             return True
         return False
 
-    def _click(self, kind, point, window):
+    def _confirm(self, question, window):
+        """Shows the popup, then goes back to the window. Returns True for Yes."""
+        answer = self.ask(question)
+        log.info("asked first: %s", "yes" if answer else "no")
+        self.switch.check()
+        if answer:
+            self.system.focus(window)
+            self.switch.sleep(0.3)
+        return answer
+
+    def _wait_for_mouse(self):
+        """The user may still be moving the mouse after answering a popup."""
+        last, still = pyautogui.position(), 0
+        for _ in range(30):  # up to 3 seconds
+            self.switch.sleep(0.1)
+            now = pyautogui.position()
+            still, last = (still + 1 if now == last else 0), now
+            if still >= 3:
+                return
+
+    def _click(self, kind, point, window, approved=False):
         if self.system.pid_at(*point) != window.pid:
             raise Refused("Another window is covering that spot")
+        self._wait_for_mouse()
         start = pyautogui.position()
-        steps = 20
+        # Right after a popup the user's hand is still on the mouse, so jump instead of gliding.
+        steps = 1 if approved else 20
         move_mouse(((start[0] + (point[0] - start[0]) * i / steps,
                      start[1] + (point[1] - start[1]) * i / steps) for i in range(steps + 1)), self.switch)
+        if math.dist(pyautogui.position(), point) > 5:
+            raise Refused("The mouse was moved away, so I did not click")
         button = mouse.Button.right if kind == "right_click" else mouse.Button.left
         self._mouse.click(button, 2 if kind == "double_click" else 1)
 
@@ -401,7 +463,7 @@ class Hands:
             self.switch.sleep(0.03)
 
 
-def describe(action, target, window, draft="", attached=(), in_chat=False):
+def describe(action, target, window, draft="", attached=(), in_chat=False, chat=""):
     """The question shown in the confirm popup."""
     kind = action["action"]
     if kind in CLICKS:
@@ -414,6 +476,8 @@ def describe(action, target, window, draft="", attached=(), in_chat=False):
     else:
         what = kind.replace("_", " ")
     lines = [f"In {window.title[:60] or window.process}, I want to {what}."]
+    if chat:
+        lines.append(chat)
     if action.get("reason"):
         lines.append(f"Why: {action['reason'][:200]}")
     if draft:

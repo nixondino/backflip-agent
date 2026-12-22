@@ -2,6 +2,7 @@
 
 These rules live in code on purpose. The AI model cannot change them.
 """
+import difflib
 import os
 import re
 import threading
@@ -115,8 +116,10 @@ RISKY_WORDS = [
     "send", "post", "publish", "share", "submit", "reply", "delete", "remove", "erase",
     "format", "buy", "purchase", "order", "checkout", "subscribe", "install", "uninstall",
     "don't save", "discard", "reset", "turn off", "disable", "apply", "clear", "empty", "block",
-    "log out", "sign out", "leave group", "exit group", "unfriend",
+    "log out", "sign out", "leave group", "exit group", "unfriend", "call",
 ]
+CHAT_WORDS = ["huddle", "join", "answer", "accept", "dial", "ring"]  # these can start a call
+ENDS_CALL = re.compile(r"(end|leave|cancel|decline|hang up)\b[\w\s]*", re.IGNORECASE)
 REFUSED_KEYS = [{"win", "r"}, {"win", "x"}]  # the Run box and the admin menu
 RISKY_KEYS = [
     {"delete"}, {"shift", "delete"}, {"alt", "f4"}, {"ctrl", "w"}, {"ctrl", "enter"},
@@ -137,6 +140,37 @@ NEVER_WORDS = ["windows security", "virus & threat protection", "firewall & netw
                "tamper protection", "microsoft defender", "smartscreen", "user account control"]
 # In Windows Settings these only move around. Everything else there changes something.
 HARMLESS_IN_SETTINGS = ("ListItem", "Hyperlink", "TreeItem", "TabItem", "Edit")
+
+
+# Words that say nothing about who a chat is with.
+COMMON = set("""the and for with this that you your yourself own chat chats message messages send open click here
+    contact group info profile details photo picture online last seen today yesterday typing recording video voice
+    audio call calls search menu more options button window whatsapp telegram discord signal messenger teams slack
+    new type minimise minimize maximise maximize restore close back select business account hello""".split())
+
+
+def _name_words(text):
+    return {w for w in re.findall(r"\w{3,}", text.lower()) if w not in COMMON}
+
+
+def _alike(word, other):
+    # Speech can spell a name a little differently.
+    return word == other or (min(len(word), len(other)) >= 5
+                             and difflib.SequenceMatcher(None, word, other).ratio() > 0.8)
+
+
+def shares_a_word(text, other):
+    """True if a telling word is in both."""
+    return any(_alike(a, b) for a in _name_words(text) for b in _name_words(other))
+
+
+def open_chat(names, goal):
+    """The name of the open chat, and whether the owner asked for that chat."""
+    for name in names:
+        if "(you)" in name.lower() or "message yourself" in name.lower():
+            return name, bool(re.search(r"\b(myself|my own|my chat|to me)\b", goal, re.IGNORECASE))
+    asked_for = next((name for name in names if shares_a_word(name, goal)), None)
+    return asked_for or next(filter(_name_words, names), ""), bool(asked_for)
 
 
 def is_settings(window):
@@ -176,11 +210,16 @@ def review(action, target_name="", in_chat=False):
                  "del": "delete", "\n": "enter", "\r": "enter"}.get(k, k) for k in keys}
         if any(refused <= keys for refused in REFUSED_KEYS):
             return "refuse"
-        if keys in RISKY_KEYS or (in_chat and "enter" in keys):
+        # In a chat, space presses the selected button, and ctrl+shift shortcuts can start a call.
+        if keys in RISKY_KEYS or (in_chat and (keys & {"enter", "space"} or {"ctrl", "shift"} <= keys)):
             return "ask"
     if kind in ("click", "double_click", "right_click"):
         if _has_word(target_name, NEVER_WORDS):
             return "refuse"
+        if in_chat and ENDS_CALL.fullmatch(target_name) and target_name.lower().endswith("call"):
+            return "allow"
+        if in_chat and _has_word(target_name, CHAT_WORDS):
+            return "ask"
         # In a chat, a button without a name could be the send button.
         if _has_word(target_name, RISKY_WORDS) or (in_chat and not target_name):
             return "ask"
