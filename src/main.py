@@ -1,4 +1,5 @@
 """Starts the app and joins the parts together."""
+import os
 import threading
 
 from .config import keys_present, load_config, setup_logging
@@ -6,6 +7,7 @@ from .hotkey import listen
 from .providers import ProviderError, make_provider
 from .safety import Blocklist, Stopped, StopSwitch
 from .ui import App
+from .usage import Usage
 from .windows import active_window, set_dpi_aware
 
 
@@ -17,6 +19,7 @@ class Backflip:
         self.switch = StopSwitch()
         self.blocklist = Blocklist(self.config)
         self.worker = None
+        self.usage = Usage()
         self.provider = None  # made on the first command, then kept
         self.app = App(self.on_command, self.stop, self.on_test,
                        self.config["confirm"]["timeout_seconds"])
@@ -64,7 +67,7 @@ class Backflip:
         from .agent import Agent
         if not self.provider:
             keys_present()  # reads .env again, in case a key was just added
-            self.provider = make_provider(self.config)
+            self.provider = make_provider(self.config, self.usage.count, self.app.say)
 
         def show(step):
             self.app.say(f"  {step}")
@@ -74,10 +77,15 @@ class Backflip:
         agent = Agent(hands, self.provider, self.app.ask_text, show, self.config["ai"]["max_steps"])
         self.app.minimise()
         try:
-            self.switch.sleep(0.5)
+            for _ in range(20):  # wait up to 2 seconds for the user's own window to come forward
+                self.switch.sleep(0.1)
+                window = active_window()
+                if window and window.pid != os.getpid():
+                    break
             return f"Backflip: {agent.run(goal)}"
         finally:
             self.app.bring_back()
+            self.app.set_note(self.usage.text())
 
     def on_test(self, name):
         if name == "stop":
@@ -87,6 +95,8 @@ class Backflip:
             self.start_task("Asking first", self._test_confirm)
         elif name == "control":
             self.start_task("Practising in Notepad", self._test_control)
+        elif name == "groq":
+            self.start_task("Testing the Groq backup", self._test_groq)
         elif name == "block":
             self.start_task("Checking the active window", self._test_block)
 
@@ -100,6 +110,19 @@ class Backflip:
         except (BadAction, Refused) as error:
             self.log.info("practice: refused: %s", error)
             self.app.say(f"Stopped early: {error}.")
+
+    def _test_groq(self):
+        from PIL import Image
+        from .agent import SCHEMA
+        from .providers.groq import Groq
+        keys_present()
+        groq = Groq(self.config["ai"]["groq"]["models"], self.usage.count)
+        answer = groq.decide("Choose one action.", "The goal is reached. Choose done. As the summary, name the "
+                             "colour of the picture.", Image.new("RGB", (200, 200), "blue"), SCHEMA, self.switch)
+        self.app.set_note(self.usage.text())
+        self.log.info("groq test: %s", answer)
+        works = answer.get("action") == "done" and "blue" in answer.get("summary", "").lower()
+        return "Groq works. It saw the blue test picture." if works else f"Groq gave an odd answer: {answer}"
 
     def _test_confirm(self):
         answer = self.app.ask('Pretend I am about to delete "test.txt". Go ahead?')
@@ -116,6 +139,7 @@ class Backflip:
 
     def run(self):
         self.hotkey.start()
+        self.app.set_note(self.usage.text())
         keys = keys_present()
         missing = [name.title() for name, found in keys.items() if not found]
         self.app.say("Type what you want done, then press Enter.")

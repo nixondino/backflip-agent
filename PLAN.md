@@ -2,7 +2,7 @@
 
 A Windows desktop agent. I give it a voice or text command, it looks at my screen, then clicks, types and scrolls until the task is done.
 
-Status: phase 1 works on Windows. Phase 2 works too. Phase 3 is built and waiting to be tested there.
+Status: phase 1 works on Windows. Phase 2 works too. Phase 3 worked on its first run and needs 8 out of 10. Phase 4 is built and waiting to be tested.
 
 ## 1. Goals
 
@@ -118,6 +118,7 @@ Backflip agent/
     ui.py              # app window, active pop-up, confirm popup
     overlay.py         # drawing on the screen
     agent.py           # LangGraph loop
+    usage.py           # daily request counts
     memory.py          # Obsidian notes
     config.py          # settings, keys, logging
     hotkey.py          # stop key

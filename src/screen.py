@@ -15,6 +15,14 @@ def capture(rect, max_side=1024):
     return image
 
 
+def looks_same(before, now):
+    """True if two pictures match. A blinking cursor is too small to count."""
+    if before is None or now is None or before.size != now.size:
+        return before is now
+    difference = ImageChops.difference(before, now).convert("L")
+    return sum(difference.histogram()[40:]) < 60
+
+
 def wait_until_still(rect, switch, timeout=3):
     """Waits until the window stops changing. A blinking cursor does not count."""
     before = capture(rect, 160)

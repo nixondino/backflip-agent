@@ -5,29 +5,11 @@ import json
 import logging
 import os
 import re
-import urllib.error
-import urllib.request
 
-from .base import Provider, ProviderError
+from .base import Provider, ProviderError, Unavailable, UsedUp, post, post_patiently
 
 URL = "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent"
 log = logging.getLogger("backflip")
-
-
-def _post(url, body, key):
-    """Returns (status, answer)."""
-    request = urllib.request.Request(
-        url, json.dumps(body).encode(), {"Content-Type": "application/json", "x-goog-api-key": key})
-    try:
-        with urllib.request.urlopen(request, timeout=60) as response:
-            return response.status, json.load(response)
-    except urllib.error.HTTPError as error:
-        try:
-            return error.code, json.load(error)
-        except ValueError:
-            return error.code, {}
-    except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
-        raise ProviderError("I couldn't reach Gemini. Check the internet connection.") from error
 
 
 def _quota(answer):
@@ -43,15 +25,16 @@ def _quota(answer):
 
 
 class Gemini(Provider):
-    def __init__(self, models, post=_post):
+    name = "Gemini"
+
+    def __init__(self, models, count=lambda name: None, post=post):
         self.key = os.getenv("GEMINI_API_KEY", "").strip()
         if not self.key:
             raise ProviderError("There is no Gemini key in the .env file yet.")
-        self.models = list(models)
-        self._post = post
-        self._used_up = set()
+        self.models, self.count, self._post = list(models), count, post
+        self._used_up = UsedUp()
 
-    def decide(self, system, text, image, schema, switch):
+    def decide(self, system, text, image, schema, switch, picture_optional=False):
         parts = [{"text": text}]
         if image:
             data = io.BytesIO()
@@ -63,13 +46,14 @@ class Gemini(Provider):
             "contents": [{"role": "user", "parts": parts}],
             "generationConfig": {"responseMimeType": "application/json", "responseJsonSchema": schema},
         }
-        problem = "Gemini's free limit for today is used up. It resets at midnight Pacific time."
+        problem = "Gemini's free limit for today is used up."
         for model in self.models:
             if model in self._used_up:
                 continue
-            waited = False
-            while True:
-                status, answer = switch.wait_for(lambda: self._post(URL.format(model), body, self.key))
+            for last_try in (False, True):
+                self.count(self.name)
+                status, answer, _ = post_patiently(
+                    lambda: self._post(URL.format(model), body, {"x-goog-api-key": self.key}), switch)
                 if status == 200:
                     log.info("gemini: %s used %s tokens", model,
                              answer.get("usageMetadata", {}).get("totalTokenCount"))
@@ -80,20 +64,19 @@ class Gemini(Provider):
                     raise ProviderError("Google did not accept the Gemini key. Check it in the .env file.")
                 if status == 429:
                     daily, wait = _quota(answer)
-                    if not daily and not waited and wait <= 60:
-                        waited = True
-                        switch.sleep(wait + 1)
-                        continue
                     if daily:
                         self._used_up.add(model)
                     else:
-                        problem = "Gemini is getting too many requests. Try again in a minute."
+                        problem = "Gemini is getting too many requests."
+                        if wait <= 15 and not last_try:
+                            switch.sleep(wait + 1)
+                            continue
                 elif status == 404 or status >= 500:
-                    problem = "Gemini isn't available right now. Try again in a few minutes."
+                    problem = "Gemini isn't available right now."
                 else:
                     raise ProviderError(f"Gemini rejected the request (error {status}). Details are in the log.")
                 break  # try the next model
-        raise ProviderError(problem)
+        raise Unavailable(problem)
 
     @staticmethod
     def _read(answer):

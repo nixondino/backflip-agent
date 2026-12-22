@@ -2,6 +2,7 @@
 import http.server
 import json
 import threading
+from dataclasses import replace
 
 import pytest
 from PIL import Image
@@ -9,9 +10,12 @@ from PIL import Image
 pytest.importorskip("pyautogui", exc_type=Exception)
 from src.actions import Declined, Observation, Refused
 from src.agent import SCHEMA, Agent
+from src.config import load_config
 from src.controls import Control
-from src.providers import ProviderError, gemini
+from src.providers import ProviderError, base, gemini, groq, make_provider
+from src.screen import looks_same
 from src.safety import Stopped, StopSwitch
+from src.usage import Usage
 from src.windows import WindowInfo
 
 DONE = {"reason": "Finished", "action": "done", "summary": "All done", "risk": "low"}
@@ -23,13 +27,17 @@ SEEN = Observation(WindowInfo("Note", "notepad.exe", 1), [Control(1, "MenuItem",
 class FakeHands:
     apps = {"notepad": "notepad.exe"}
 
-    def __init__(self, error=None, seen=SEEN):
+    def __init__(self, error=None, seen=SEEN, static=False):
+        self.static, self.looks = static, 0
         self.switch, self.done, self.error, self.seen = StopSwitch(), [], error, seen
 
     def observe(self):
         if self.seen is None:
             raise Refused("off limits")
-        return self.seen
+        if self.static:
+            return self.seen
+        self.looks += 1  # every look shows something new
+        return replace(self.seen, window=replace(self.seen.window, title=f"Note {self.looks}"))
 
     def perform(self, action, seen):
         if self.error:
@@ -39,10 +47,11 @@ class FakeHands:
 
 class FakeAI:
     def __init__(self, *answers):
-        self.answers, self.prompts, self.images = list(answers), [], []
+        self.answers, self.prompts, self.images, self.optional = list(answers), [], [], []
 
-    def decide(self, system, text, image, schema, switch):
+    def decide(self, system, text, image, schema, switch, picture_optional=False):
         self.prompts.append(text)
+        self.optional.append(picture_optional)
         self.images.append(image)
         answer = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
         if isinstance(answer, Exception):
@@ -88,6 +97,38 @@ def test_endings():
     assert "needed an answer" in run(FakeAI(question), answer=None)[0]
 
 
+def test_steps_that_change_nothing():
+    ai = FakeAI(CLICK, CLICK, DONE)
+    assert run(ai, FakeHands(static=True))[0] == "All done"
+    assert "Nothing visible changed" in ai.prompts[1] and "clearly different way" in ai.prompts[2]
+    ai = FakeAI(CLICK)
+    reply, hands = run(ai, FakeHands(static=True))
+    assert hands.done == ["click", "click"]  # the third identical try is refused
+    assert "tried twice" in ai.prompts[-1] and "unusable" in reply
+    keys = [{"reason": "x", "action": "press_keys", "keys": k, "risk": "low"} for k in "abcdefg"]
+    reply, hands = run(FakeAI(*keys), FakeHands(static=True))
+    assert "stuck" in reply and len(hands.done) == 5
+
+
+def test_picture_is_optional_only_when_names_are_enough():
+    many = [Control(i, "Button", f"B{i}", (0, 0, 9, 9)) for i in range(1, 12)]
+    typing = {"reason": "x", "action": "type_text", "text": "hi", "risk": "low"}
+    ai = FakeAI(CLICK, typing, DONE)
+    run(ai, FakeHands(seen=replace(SEEN, controls=many)))
+    assert ai.optional == [False, True, False]
+    ai = FakeAI(CLICK, DONE)
+    run(ai, FakeHands(seen=replace(SEEN, controls=many, window=WindowInfo("News", "chrome.exe", 1))))
+    assert ai.optional == [False, False]
+
+
+def test_blinking_cursor_is_not_a_change():
+    before = Image.new("RGB", (200, 100), "white")
+    cursor, word = before.copy(), before.copy()
+    cursor.paste("black", (10, 10, 11, 30))
+    word.paste("black", (10, 10, 40, 30))
+    assert looks_same(before, cursor) and not looks_same(before, word)
+
+
 def test_stop_key_ends_the_loop():
     hands = FakeHands()
     hands.perform = lambda action, seen: hands.switch.stop()
@@ -98,26 +139,28 @@ def test_stop_key_ends_the_loop():
 # ---- Gemini ----
 def good(answer):
     return 200, {"candidates": [{"content": {"parts": [{"text": "thinking", "thought": True},
-                                                       {"text": json.dumps(answer)}]}}]}
+                                                       {"text": json.dumps(answer)}]}}]}, {}
 
 
 def limit(kind, delay="0s"):
     return 429, {"error": {"message": "quota", "details": [
-        {"violations": [{"quotaId": f"GenerateRequests{kind}PerProjectPerModel-FreeTier"}]}, {"retryDelay": delay}]}}
+        {"violations": [{"quotaId": f"GenerateRequests{kind}PerProjectPerModel-FreeTier"}]}, {"retryDelay": delay}]}}, {}
 
 
 @pytest.fixture
 def ask_gemini(monkeypatch):
+    monkeypatch.setattr(StopSwitch, "sleep", lambda self, seconds: None)
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
 
     def ask(*answers):
         calls, answers = [], list(answers)
 
-        def post(url, body, key):
+        def post(url, body, headers):
+            assert headers == {"x-goog-api-key": "test-key"}
             calls.append((url, body))
             return answers.pop(0)
 
-        ai = gemini.Gemini(["first", "second"], post)
+        ai = gemini.Gemini(["first", "second"], post=post)
         ask.calls = calls
         return ai.decide("rules", "goal", SEEN.image, SCHEMA, StopSwitch())
     return ask
@@ -140,10 +183,10 @@ def test_gemini_limits(ask_gemini):
 
 
 @pytest.mark.parametrize("answers,words", [
-    ([(400, {"error": {"message": "API key not valid"}})], "did not accept"),
-    ([(503, {}), (503, {})], "available"),
-    ([(400, {"error": {"message": "bad field"}})], "error 400"),
-    ([(200, {"promptFeedback": {"blockReason": "SAFETY"}})], "safety"),
+    ([(400, {"error": {"message": "API key not valid"}}, {})], "did not accept"),
+    ([(503, {}, {})] * 4, "available"),
+    ([(400, {"error": {"message": "bad field"}}, {})], "error 400"),
+    ([(200, {"promptFeedback": {"blockReason": "SAFETY"}}, {})], "safety"),
 ])
 def test_gemini_problems(ask_gemini, answers, words):
     with pytest.raises(ProviderError, match=words):
@@ -174,5 +217,88 @@ def test_real_web_request(monkeypatch, status):
     monkeypatch.setenv("no_proxy", "*")
     server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.handle_request, daemon=True).start()
-    assert gemini._post(f"http://127.0.0.1:{server.server_port}/", {"a": 1}, "k") == (status, {"ok": 1})
+    answer = base.post(f"http://127.0.0.1:{server.server_port}/", {"a": 1}, {"x-goog-api-key": "k"})
+    assert answer[:2] == (status, {"ok": 1})
     assert got == {"key": "k", "body": {"a": 1}}
+
+
+# ---- Groq and switching between providers ----
+def groq_says(answer, status=200, headers=None):
+    if status != 200:
+        return status, {"error": {"message": "problem"}}, headers or {}
+    return 200, {"choices": [{"message": {"content": json.dumps(answer)}}]}, {}
+
+
+@pytest.fixture
+def ask_groq(monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "groq-key")
+    monkeypatch.setattr(StopSwitch, "sleep", lambda self, seconds: None)
+
+    def ask(*answers, **options):
+        answers, ask.calls = list(answers), []
+
+        def post(url, body, headers):
+            ask.calls.append(json.loads(json.dumps(body)))
+            return answers.pop(0)
+
+        return groq.Groq(["qwen"], post=post).decide("rules", "goal", SEEN.image, SCHEMA, StopSwitch(), **options)
+    return ask
+
+
+def test_groq_request_and_answer(ask_groq):
+    assert ask_groq(groq_says({**DONE, "x": None, "keys": None})) == DONE
+    body = ask_groq.calls[0]
+    schema = body["response_format"]["json_schema"]["schema"]
+    assert set(schema["required"]) == set(schema["properties"])
+    assert schema["properties"]["x"]["type"] == ["number", "null"]
+    assert schema["properties"]["action"]["type"] == "string"
+    assert len(body["messages"][1]["content"]) == 2
+    ask_groq(groq_says(DONE), picture_optional=True)
+    assert len(ask_groq.calls[0]["messages"][1]["content"]) == 1
+
+
+def test_groq_falls_back_to_plain_json(ask_groq):
+    assert ask_groq(groq_says(None, 400), groq_says(DONE)) == DONE
+    assert ask_groq.calls[1]["response_format"] == {"type": "json_object"}
+    assert "schema" in ask_groq.calls[1]["messages"][0]["content"]
+
+
+def test_groq_limits(ask_groq):
+    assert ask_groq(groq_says(None, 429, {"retry-after": "20"}), groq_says(DONE)) == DONE
+    with pytest.raises(base.Unavailable, match="for today"):
+        ask_groq(groq_says(None, 429, {"retry-after": "4000"}))
+
+
+def test_backup_takes_over_and_says_so_once():
+    class Broken(base.Provider):
+        name = "Gemini"
+
+        def decide(self, *args, **kwargs):
+            raise base.Unavailable("Gemini's free limit for today is used up.")
+
+    backup, told = FakeAI(DONE), []
+    backup.name = "Groq"
+    chain = base.Chain([Broken(), backup], told.append)
+    for _ in range(2):
+        assert chain.decide("s", "t", None, SCHEMA, StopSwitch()) == DONE
+    assert told == ["Gemini's free limit for today is used up. Using Groq instead."]
+    with pytest.raises(ProviderError):
+        base.Chain([Broken()]).decide("s", "t", None, SCHEMA, StopSwitch())
+
+
+def test_backup_without_a_key_is_skipped(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "a")
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    assert [p.name for p in make_provider(load_config()).providers] == ["Gemini"]
+    monkeypatch.setenv("GROQ_API_KEY", "b")
+    assert [p.name for p in make_provider(load_config()).providers] == ["Gemini", "Groq"]
+
+
+def test_usage_counts(tmp_path):
+    usage = Usage(tmp_path / "usage.json")
+    assert usage.text() == "AI requests today: 0"
+    usage.count("Gemini")
+    usage.count("Gemini")
+    assert Usage(tmp_path / "usage.json").text() == "AI requests today: Gemini 2"
+    usage.path.write_text('{"day": "2020-01-01", "counts": {"Gemini": 9}}')
+    assert usage.text() == "AI requests today: 0"

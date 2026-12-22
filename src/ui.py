@@ -35,14 +35,18 @@ class App:
 
         tk.Label(root, text="Backflip", bg=BG, fg=TEXT, font=(FONT, 18, "bold")).pack(
             anchor="w", padx=20, pady=(16, 0))
-        self.status = tk.Label(root, text="Ready", bg=BG, fg=MUTED, font=(FONT, 10))
-        self.status.pack(anchor="w", padx=20)
+        line = tk.Frame(root, bg=BG)
+        line.pack(fill="x", padx=20)
+        self.note = tk.Label(line, bg=BG, fg=MUTED, font=(FONT, 9))
+        self.note.pack(side="right")
+        self.status = tk.Label(line, text="Ready", bg=BG, fg=MUTED, font=(FONT, 10), anchor="w")
+        self.status.pack(side="left", fill="x", expand=True)
 
         # The bottom rows are packed first so that a small window never hides them.
         tests = tk.Frame(root, bg=BG)
         tests.pack(side="bottom", fill="x", padx=20, pady=(6, 16))
         for name, label in (("stop", "Test stop key"), ("confirm", "Test confirm"),
-                            ("block", "Test blocklist"), ("control", "Test control")):
+                            ("block", "Test blocklist"), ("control", "Test control"), ("groq", "Test Groq")):
             _button(tests, label, lambda n=name: on_test(n)).pack(side="left", padx=(0, 8))
 
         row = tk.Frame(root, bg=BG)
@@ -104,6 +108,10 @@ class App:
         """Gets out of the way, so that the user's own window is the active one."""
         self.run_on_ui(self.root.iconify)
 
+    def set_note(self, text):
+        """Small text at the top right."""
+        self.run_on_ui(lambda: self.note.configure(text=text))
+
     def bring_back(self):
         self.run_on_ui(self._bring_back)
 
@@ -144,7 +152,7 @@ class App:
         self.output.configure(state="disabled")
 
     def _set_active(self, text):
-        self.status.configure(text=text or "Ready")
+        self.status.configure(text="Working" if text else "Ready")
         if text is None:
             self.banner.withdraw()
             return

@@ -20,6 +20,7 @@ class Control:
     name: str
     rect: tuple
     is_password: bool = False
+    has_text: bool = False  # only known for text boxes and documents
 
     @property
     def center(self):
@@ -30,6 +31,14 @@ class Control:
 def _inside(rect, outer):
     x, y = (rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2
     return outer[0] <= x < outer[2] and outer[1] <= y < outer[3]
+
+
+def _has_text(auto, item):
+    try:
+        pattern = item.GetPattern(auto.PatternId.TextPattern)
+        return bool(pattern and pattern.DocumentRange.GetText(20).strip())
+    except Exception:
+        return False
 
 
 def read_controls(window):
@@ -52,7 +61,9 @@ def read_controls(window):
                     rect = (r.left, r.top, r.right, r.bottom)
                     if rect[2] > rect[0] and rect[3] > rect[1] and (in_popup or _inside(rect, window.rect)):
                         found.append(Control(len(found) + 1, kind.removesuffix("Control"),
-                                             (item.Name or "")[:80], rect, bool(item.IsPassword)))
+                                             (item.Name or "")[:80], rect, bool(item.IsPassword),
+                                             kind in ("DocumentControl", "EditControl")
+                                             and not item.IsPassword and _has_text(auto, item)))
                 waiting.extend((child, in_popup) for child in item.GetChildren())
             except Exception:  # items can vanish while they are being read
                 continue
