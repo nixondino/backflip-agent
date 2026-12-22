@@ -25,7 +25,7 @@ A pop-up at the top of the screen shows whenever the agent is active.
 
 ## Settings
 
-Edit `config.yaml` to change the stop key or the blocked apps. Chat apps are blocked until you add them to `chats: allowed`.
+Edit `config.yaml` to change the stop key or the blocked apps. Chat apps are allowed, and the agent asks before each send. To limit them, change `chats: allowed`.
 
 ## Run the tests
 

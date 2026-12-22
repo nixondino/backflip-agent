@@ -14,12 +14,20 @@ CONFIG = load_config()
     (WindowInfo("Vault", "bitwarden.EXE"), True),
     (WindowInfo("My Bank - Google Chrome", "chrome.exe"), True),
     (WindowInfo("Embankment photos - Google Chrome", "chrome.exe"), False),
-    (WindowInfo("Mum", "WhatsApp.exe"), True),
-    (WindowInfo("(3) WhatsApp - Google Chrome", "chrome.exe"), True),
+    (WindowInfo("Mum", "WhatsApp.exe"), False),
+    (WindowInfo("(3) WhatsApp - Google Chrome", "chrome.exe"), False),
+    (WindowInfo("My Bank", "WhatsApp.exe"), True),
     (None, True),
 ])
 def test_blocklist(window, blocked):
     assert bool(Blocklist(CONFIG).reason(window)) is blocked
+
+
+def test_chats_are_recognised_even_when_allowed():
+    blocklist = Blocklist(CONFIG)
+    assert blocklist.is_chat(WindowInfo("Mum", "WhatsApp.exe"))
+    assert blocklist.is_chat(WindowInfo("(3) WhatsApp - Google Chrome", "chrome.exe"))
+    assert not blocklist.is_chat(WindowInfo("Untitled - Notepad", "notepad.exe"))
 
 
 def test_only_the_allowed_chat_is_unblocked():

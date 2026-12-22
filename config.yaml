@@ -29,9 +29,10 @@ blocked:
     - password manager
 
 chats:
-  # Every chat app the agent recognises. All are blocked unless allowed below.
+  # Every chat app the agent recognises. It asks before each send in these.
   known:
     processes: [WhatsApp.exe, WhatsApp.Root.exe, Telegram.exe, Discord.exe, Signal.exe, ms-teams.exe, slack.exe, Messenger.exe]
     title_words: [whatsapp, telegram, discord, signal, messenger, instagram]
-  # Names from the lists above, for example: [WhatsApp.exe, whatsapp]
-  allowed: []
+  # "all", or a list of names from above, for example: [WhatsApp.exe, whatsapp]
+  # Chats that are not allowed are blocked. [] blocks every chat.
+  allowed: all

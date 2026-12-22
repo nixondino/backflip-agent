@@ -45,12 +45,19 @@ def _has_word(text, words):
 class Blocklist:
     def __init__(self, config):
         blocked, chats = config["blocked"], config["chats"]
-        allowed = {name.lower() for name in chats["allowed"]}
         known = chats["known"]
+        everything = known["processes"] + known["title_words"]
+        allowed = everything if chats["allowed"] == "all" else chats["allowed"]
+        self._allowed = {name.lower() for name in allowed}
         self._processes = {p.lower() for p in blocked["processes"]}
         self._words = list(blocked["title_words"])
-        self._chat_processes = {p.lower() for p in known["processes"]} - allowed
-        self._chat_words = [w for w in known["title_words"] if w.lower() not in allowed]
+        self._chat_processes = {p.lower() for p in known["processes"]}
+        self._chat_words = list(known["title_words"])
+
+    def is_chat(self, window):
+        """True in any known chat app, so that review() asks before each send."""
+        return window.process.lower() in self._chat_processes or bool(
+            _has_word(window.title, self._chat_words))
 
     def reason(self, window):
         """Returns why this window is off limits, or None if it is fine."""
@@ -62,7 +69,8 @@ class Blocklist:
         word = _has_word(window.title, self._words)
         if word:
             return f'the window title contains "{word}"'
-        if process in self._chat_processes or _has_word(window.title, self._chat_words):
+        words = [w for w in self._chat_words if w.lower() not in self._allowed]
+        if process in self._chat_processes - self._allowed or _has_word(window.title, words):
             return "this chat app is not on your allowed list"
         return None
 
