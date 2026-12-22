@@ -2,7 +2,7 @@
 
 A Windows desktop agent. I give it a voice or text command, it looks at my screen, then clicks, types and scrolls until the task is done.
 
-Status: phase 1 is built and waiting to be tested on Windows.
+Status: phase 1 works on Windows. Phase 2 is built and waiting to be tested there.
 
 ## 1. Goals
 
@@ -122,6 +122,7 @@ Backflip agent/
     config.py          # settings, keys, logging
     hotkey.py          # stop key
     windows.py         # which window is active
+    practice.py        # the Notepad test
     screen.py          # capture and resize
     controls.py        # reads buttons and fields
     actions.py         # mouse and keyboard

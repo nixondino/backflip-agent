@@ -1,0 +1,87 @@
+"""Reads the names and positions of buttons and fields from Windows."""
+import time
+from collections import deque
+from dataclasses import dataclass
+
+from . import windows
+
+USEFUL = {
+    "ButtonControl", "CheckBoxControl", "ComboBoxControl", "DocumentControl", "EditControl",
+    "HyperlinkControl", "ListItemControl", "MenuItemControl", "RadioButtonControl",
+    "SliderControl", "SplitButtonControl", "TabItemControl", "TreeItemControl",
+}
+MAX_CONTROLS, MAX_SECONDS = 150, 3
+
+
+@dataclass(frozen=True)
+class Control:
+    id: int
+    kind: str
+    name: str
+    rect: tuple
+    is_password: bool = False
+
+    @property
+    def center(self):
+        left, top, right, bottom = self.rect
+        return (left + right) // 2, (top + bottom) // 2
+
+
+def _inside(rect, outer):
+    x, y = (rect[0] + rect[2]) / 2, (rect[1] + rect[3]) / 2
+    return outer[0] <= x < outer[2] and outer[1] <= y < outer[3]
+
+
+def read_controls(window):
+    """Lists what can be clicked or typed in. Stops at a count and time limit,
+    because big web pages can hold thousands of items."""
+    import uiautomation as auto
+
+    found, deadline = [], time.monotonic() + MAX_SECONDS
+    with auto.UIAutomationInitializerInThread():
+        popups = windows.popups_of(window)
+        waiting = deque((auto.ControlFromHandle(h), h != window.hwnd) for h in [*popups, window.hwnd])
+        while waiting and len(found) < MAX_CONTROLS and time.monotonic() < deadline:
+            item, in_popup = waiting.popleft()
+            if not item:
+                continue
+            try:
+                kind = item.ControlTypeName
+                if kind in USEFUL and item.IsEnabled and not item.IsOffscreen:
+                    r = item.BoundingRectangle
+                    rect = (r.left, r.top, r.right, r.bottom)
+                    if rect[2] > rect[0] and rect[3] > rect[1] and (in_popup or _inside(rect, window.rect)):
+                        found.append(Control(len(found) + 1, kind.removesuffix("Control"),
+                                             (item.Name or "")[:80], rect, bool(item.IsPassword)))
+                waiting.extend((child, in_popup) for child in item.GetChildren())
+            except Exception:  # items can vanish while they are being read
+                continue
+    return found
+
+
+def typing_into_password():
+    """True or False, or None if Windows will not say."""
+    import uiautomation as auto
+
+    with auto.UIAutomationInitializerInThread():
+        try:
+            item = auto.GetFocusedControl()
+            return bool(item.IsPassword) if item else None
+        except Exception:
+            return None
+
+
+def read_text(window):
+    """The text in the window's main text box. Only the practice run uses this."""
+    import uiautomation as auto
+
+    with auto.UIAutomationInitializerInThread():
+        waiting = deque([auto.ControlFromHandle(window.hwnd)])
+        while waiting:
+            item = waiting.popleft()
+            if item.ControlTypeName in ("DocumentControl", "EditControl") and not item.IsOffscreen:
+                pattern = item.GetPattern(auto.PatternId.TextPattern)
+                if pattern:
+                    return pattern.DocumentRange.GetText(-1)
+            waiting.extend(item.GetChildren())
+    return ""

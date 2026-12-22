@@ -1,4 +1,7 @@
+mss==10.2.0
+Pillow==13.0.0
 pyautogui==0.9.54
 pynput==1.8.2
 python-dotenv==1.2.4
 PyYAML==6.0.5
+uiautomation==2.0.29; sys_platform == "win32"

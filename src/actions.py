@@ -1,36 +1,248 @@
-"""Mouse and keyboard. Phase 1 has only the mouse test."""
+"""Mouse and keyboard. Every action is checked here before it happens."""
 import math
+import os
+import subprocess
+from dataclasses import dataclass, field
 
 import pyautogui
+from pynput import keyboard, mouse
 
-from .safety import Stopped
+from . import controls, screen, windows
+from .safety import Stopped, review
 
 pyautogui.FAILSAFE = True  # moving the mouse to a screen corner stops the agent
 pyautogui.PAUSE = 0
 GRAB_PIXELS = 10
+CLICKS = ("click", "double_click", "right_click")
 
 
-def circle_mouse(switch, seconds=20, step=0.01):
-    """Moves the mouse in a circle so that stopping can be tested.
+class BadAction(Exception):
+    """The action is not on the list, or is missing something."""
 
-    The mouse moves all the time here, so the user could never push it as far
-    as a corner. Any sudden push by the user therefore stops it too.
-    """
-    width, height = pyautogui.size()
-    radius = min(width, height) / 5
+
+class Refused(Exception):
+    """The safety rules or the user said no."""
+
+
+@dataclass
+class Observation:
+    """What the agent saw just before it chose an action."""
+    window: windows.WindowInfo
+    controls: list = field(default_factory=list)
+    image: object = None
+
+    def control(self, control_id):
+        return next((c for c in self.controls if c.id == control_id), None)
+
+
+def _number(value, low, high):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and low <= value <= high
+
+
+def _key_list(keys):
+    keys = keys.split("+") if isinstance(keys, str) else keys
+    return [str(k).strip().lower() for k in keys]
+
+
+def validate(action, seen, apps):
+    """Rejects anything outside the allowed list. Raises BadAction."""
+    def need(ok, message):
+        if not ok:
+            raise BadAction(message)
+
+    need(isinstance(action, dict), "The action must be a JSON object")
+    kind = action.get("action")
+    if kind in CLICKS:
+        if action.get("control_id") is not None:
+            need(seen.control(action["control_id"]), "There is no control with that id")
+        else:
+            need(_number(action.get("x"), 0, 1000) and _number(action.get("y"), 0, 1000),
+                 "x and y must be from 0 to 1000")
+    elif kind == "type_text":
+        need(isinstance(action.get("text"), str) and action["text"], "text is missing")
+        need(len(action["text"]) <= 5000, "text is too long")
+    elif kind == "press_keys":
+        need(isinstance(action.get("keys"), (str, list)) and action["keys"], "keys are missing")
+        need(all(k in pyautogui.KEYBOARD_KEYS for k in _key_list(action["keys"])), "Unknown key")
+    elif kind == "scroll":
+        need(action.get("direction") in ("up", "down", "left", "right"), "Unknown direction")
+        need(_number(action.get("amount"), 1, 20), "amount must be from 1 to 20")
+    elif kind == "open_app":
+        need(isinstance(action.get("name"), str) and action["name"].lower() in apps,
+             "That app is not on the allowed list")
+    elif kind == "wait":
+        need(_number(action.get("seconds"), 0, 10), "seconds must be from 0 to 10")
+    elif kind == "ask_user":
+        need(isinstance(action.get("question"), str), "question is missing")
+    elif kind == "done":
+        need(isinstance(action.get("summary"), str), "summary is missing")
+    else:
+        need(False, f"Unknown action: {kind}")
+
+
+def to_pixels(x, y, rect):
+    """Turns the 0-1000 scale into real pixels inside the window."""
+    left, top, right, bottom = rect
+    return (left + round(x / 1000 * (right - left - 1)), top + round(y / 1000 * (bottom - top - 1)))
+
+
+def move_mouse(points, switch, step=0.01):
+    """Moves along these points. A stop, a corner or a push by the user ends it."""
     last = None
     try:
-        for i in range(int(seconds / step)):
+        for point in points:
             switch.check()
-            now = pyautogui.position()
-            if last and math.dist(now, last) > GRAB_PIXELS:
+            if last and math.dist(pyautogui.position(), last) > GRAB_PIXELS:
                 switch.stop()
                 raise Stopped()
-            angle = i * step * 2
-            last = (round(width / 2 + radius * math.cos(angle)),
-                    round(height / 2 + radius * math.sin(angle)))
+            last = (round(point[0]), round(point[1]))
             pyautogui.moveTo(*last)
             switch.sleep(step)
     except pyautogui.FailSafeException:
         switch.stop()
         raise Stopped() from None
+
+
+def circle_mouse(switch, seconds=20, step=0.01):
+    """Moves the mouse in a circle so that stopping can be tested."""
+    width, height = pyautogui.size()
+    radius = min(width, height) / 5
+    angles = (i * step * 2 for i in range(int(seconds / step)))
+    move_mouse(((width / 2 + radius * math.cos(a), height / 2 + radius * math.sin(a)) for a in angles),
+               switch, step)
+
+
+class Hands:
+    def __init__(self, switch, blocklist, ask, apps, system=windows, eyes=controls):
+        self.switch, self.blocklist, self.ask = switch, blocklist, ask
+        self.apps = {name.lower(): path for name, path in apps.items()}
+        self.system, self.eyes = system, eyes
+        self._keyboard, self._mouse = keyboard.Controller(), mouse.Controller()
+
+    def _allowed_window(self):
+        window = self.system.active_window()
+        reason = self.blocklist.reason(window)
+        if reason:
+            raise Refused(f"I can't work in this window: {reason}")
+        return window
+
+    def observe(self, with_picture=True):
+        """Looks at the active window, unless it is off limits."""
+        window = self._allowed_window()
+        screen.wait_until_still(window.rect, self.switch)
+        window = self._allowed_window()  # it may have changed while waiting
+        seen = Observation(window, self.eyes.read_controls(window))
+        if with_picture:
+            seen.image = screen.capture(window.rect)
+        return seen
+
+    def perform(self, action, seen):
+        """Checks one action, then does it."""
+        self.switch.check()
+        validate(action, seen, self.apps)
+        kind = action["action"]
+        if kind in ("ask_user", "done"):
+            return
+        if kind == "wait":
+            self.switch.sleep(action["seconds"])
+            return
+        if kind == "open_app":
+            self.open_app(action["name"])
+            return
+
+        window = self._same_window(seen)
+        target = seen.control(action.get("control_id")) if kind in CLICKS else None
+        self._check_rules(action, window, target)
+        self._same_window(seen)  # the confirm popup takes time, so look again
+
+        if kind in CLICKS:
+            self._click(kind, target.center if target else to_pixels(action["x"], action["y"], window.rect),
+                        window)
+        elif kind == "type_text":
+            self._type(action["text"], seen)
+        elif kind == "press_keys":
+            pyautogui.hotkey(*_key_list(action["keys"]))
+        elif kind == "scroll":
+            self._scroll(action["direction"], int(action["amount"]), window)
+
+    def open_app(self, name, *arguments):
+        path = os.path.expandvars(self.apps[name.lower()])
+        if arguments:
+            subprocess.Popen([path, *arguments])
+        else:
+            os.startfile(path)
+
+    def _same_window(self, seen):
+        window = self._allowed_window()
+        if window.hwnd != seen.window.hwnd or window.rect != seen.window.rect:
+            raise Refused("The window changed, so I need to look again")
+        return window
+
+    def _check_rules(self, action, window, target):
+        name = target.name if target else ""
+        verdict = review(action, name, self.blocklist.is_chat(window))
+        if action["action"] in CLICKS and not target:
+            # A bare position says nothing about what is there, so look it up.
+            x, y = to_pixels(action["x"], action["y"], window.rect)
+            under = [c for c in self.eyes.read_controls(window)
+                     if c.rect[0] <= x < c.rect[2] and c.rect[1] <= y < c.rect[3]]
+            risky = next((c for c in under if review(action, c.name) == "ask"), None)
+            if risky or any(c.name for c in under):
+                name = (risky or next(c for c in under if c.name)).name
+                verdict = review(action, name, self.blocklist.is_chat(window))
+        if action["action"] == "type_text":
+            password = self.eyes.typing_into_password()
+            if password:
+                raise Refused("I never type into password boxes")
+            if password is None and verdict == "allow":
+                verdict = "ask"
+        if verdict == "refuse":
+            raise Refused("My safety rules don't allow that")
+        if verdict == "ask":
+            if not self.ask(describe(action, name, window)):
+                self.switch.check()
+                raise Refused("You said no")
+            self.system.focus(window)
+            self.switch.sleep(0.3)
+
+    def _click(self, kind, point, window):
+        if self.system.pid_at(*point) != window.pid:
+            raise Refused("Another window is covering that spot")
+        start = pyautogui.position()
+        steps = 20
+        move_mouse(((start[0] + (point[0] - start[0]) * i / steps,
+                     start[1] + (point[1] - start[1]) * i / steps) for i in range(steps + 1)), self.switch)
+        button = mouse.Button.right if kind == "right_click" else mouse.Button.left
+        self._mouse.click(button, 2 if kind == "double_click" else 1)
+
+    def _type(self, text, seen):
+        for i, letter in enumerate(text):
+            if i % 10 == 0:
+                self._same_window(seen)  # never keep typing into a different window
+            self._keyboard.type(letter)
+            self.switch.sleep(0.01)
+
+    def _scroll(self, direction, amount, window):
+        x, y = pyautogui.position()
+        left, top, right, bottom = window.rect
+        if not (left <= x < right and top <= y < bottom):
+            pyautogui.moveTo((left + right) // 2, (top + bottom) // 2)
+        dx, dy = {"up": (0, 1), "down": (0, -1), "left": (-1, 0), "right": (1, 0)}[direction]
+        for _ in range(amount):
+            self._mouse.scroll(dx, dy)
+            self.switch.sleep(0.03)
+
+
+def describe(action, target, window):
+    """The question shown in the confirm popup."""
+    kind = action["action"]
+    if kind in CLICKS:
+        what = f'{kind.replace("_", " ")} "{target or "this spot"}"'
+    elif kind == "type_text":
+        text = action["text"]
+        what = f'type "{text if len(text) < 300 else text[:300] + "..."}"'
+    elif kind == "press_keys":
+        what = f'press {"+".join(_key_list(action["keys"]))}'
+    else:
+        what = kind.replace("_", " ")
+    return f"In {window.title[:60] or window.process}:\n\nI want to {what}. Go ahead?"

@@ -3,6 +3,14 @@
 hotkeys:
   stop: "<ctrl>+<alt>+q"
 
+# Apps it may open. A name like "whatsapp:" opens the installed app.
+apps:
+  notepad: notepad.exe
+  calculator: calc.exe
+  explorer: explorer.exe
+  browser: https://www.google.com
+  whatsapp: "whatsapp:"
+
 confirm:
   timeout_seconds: 60        # no answer counts as "No"
 

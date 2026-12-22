@@ -2,7 +2,7 @@
 
 A Windows desktop agent. You will give it a voice or text command, and it will look at the screen and use the mouse and keyboard to do the job. The full design is in [PLAN.md](PLAN.md).
 
-**Status: phase 1 of 7.** The app window and safety controls exist. It cannot follow commands yet.
+**Status: phase 2 of 7.** It can read a window and use the mouse and keyboard safely. It cannot follow commands yet.
 
 ## Set up
 
@@ -12,7 +12,7 @@ A Windows desktop agent. You will give it a voice or text command, and it will l
 
 API keys are not needed until phase 3. They go in the `.env` file that `setup.bat` creates. Open it with Notepad and paste each key after its `=`. Never share or commit that file.
 
-## Test phase 1
+## Test it
 
 | Do this | You should see |
 |---|---|
@@ -20,6 +20,7 @@ API keys are not needed until phase 3. They go in the `.env` file that `setup.ba
 | Click **Test stop key**, then push your mouse suddenly | The mouse stops |
 | Click **Test confirm**, then answer | Your answer appears in the window. Escape means No |
 | Click **Test blocklist**, then click another window within 4 seconds | It says whether that app is blocked |
+| Click **Test control**, then leave the mouse alone | It opens an empty note in Notepad, types a line and opens menus |
 
 A pop-up at the top of the screen shows whenever the agent is active.
 

@@ -7,6 +7,8 @@ import queue
 import threading
 import tkinter as tk
 
+from .windows import hide_from_screenshots
+
 BG, PANEL, TEXT, MUTED = "#15171c", "#20242c", "#f2f4f8", "#9aa3b2"
 ACCENT, DANGER = "#5b8cff", "#e5484d"
 FONT = "Segoe UI"
@@ -29,8 +31,8 @@ class App:
         self.root = root = tk.Tk()
         root.title("Backflip")
         root.configure(bg=BG)
-        root.geometry("460x420")
-        root.minsize(380, 340)
+        root.geometry("560x440")
+        root.minsize(540, 340)
         root.protocol("WM_DELETE_WINDOW", self.close)
 
         tk.Label(root, text="Backflip", bg=BG, fg=TEXT, font=(FONT, 18, "bold")).pack(
@@ -42,7 +44,7 @@ class App:
         tests = tk.Frame(root, bg=BG)
         tests.pack(side="bottom", fill="x", padx=20, pady=(6, 16))
         for name, label in (("stop", "Test stop key"), ("confirm", "Test confirm"),
-                            ("block", "Test blocklist")):
+                            ("block", "Test blocklist"), ("control", "Test control")):
             _button(tests, label, lambda n=name: on_test(n)).pack(side="left", padx=(0, 8))
 
         row = tk.Frame(root, bg=BG)
@@ -134,6 +136,7 @@ class App:
         self.banner.geometry(f"+{x}+16")
         self.banner.deiconify()
         self.banner.lift()
+        hide_from_screenshots(self.banner)
 
     def _show_confirm(self, question, finish):
         self._cancel_confirm()

@@ -1,0 +1,194 @@
+"""Uses the real mouse and keyboard on a small test window, with Windows' answers faked."""
+import time
+import tkinter as tk
+
+import pytest
+
+pyautogui = pytest.importorskip("pyautogui", exc_type=Exception)
+from src import screen
+from src.actions import BadAction, Hands, Observation, Refused, to_pixels, validate
+from src.config import load_config
+from src.controls import Control
+from src.safety import Blocklist, Stopped, StopSwitch
+from src.windows import WindowInfo
+
+RECT = (100, 100, 500, 400)
+
+
+class FakeSystem:
+    def __init__(self):
+        self.window = WindowInfo("Test", "test.exe", 1, 99, RECT)
+        self.owner = 99
+
+    def active_window(self):
+        return self.window
+
+    def pid_at(self, x, y):
+        return self.owner
+
+    def focus(self, window):
+        pass
+
+
+class FakeEyes:
+    controls, password = [], False
+
+    def read_controls(self, window):
+        return self.controls
+
+    def typing_into_password(self):
+        return self.password
+
+
+@pytest.fixture
+def desk():
+    root = tk.Tk()
+    root.geometry("400x300+100+100")
+    text = tk.Text(root)
+    text.pack(fill="both", expand=True)
+    root.update()
+    pyautogui.moveTo(300, 250)  # with no window manager, keys go to the window under the mouse
+    root.focus_force()
+    text.focus_set()
+    root.update()
+    clicks = []
+    for number in (1, 3):
+        text.bind(f"<Button-{number}>", lambda e, n=number: clicks.append((n, e.x_root, e.y_root)), add="+")
+    text.bind("<Double-Button-1>", lambda e: clicks.append(("double", e.x_root, e.y_root)), add="+")
+
+    system, eyes, asked = FakeSystem(), FakeEyes(), []
+    hands = Hands(StopSwitch(), Blocklist(load_config()), lambda q: asked.append(q) or False,
+                  {"Notepad": "notepad.exe"}, system, eyes)
+    hands.root, hands.text, hands.clicks, hands.asked = root, text, clicks, asked
+    hands.seen = Observation(system.window, [Control(1, "Button", "File", (150, 150, 190, 170)),
+                                             Control(2, "Button", "Send", (300, 300, 340, 320))])
+    eyes.controls = hands.seen.controls
+    yield hands
+    root.destroy()
+
+
+def update(root, seconds=0.2):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        root.update()
+        time.sleep(0.01)
+
+
+@pytest.mark.parametrize("action", [
+    None, {}, {"action": "run_command", "command": "dir"}, {"action": "click"},
+    {"action": "click", "control_id": 7}, {"action": "click", "x": 1200, "y": 5},
+    {"action": "click", "x": True, "y": 5}, {"action": "type_text"}, {"action": "press_keys", "keys": "ctrl+bogus"},
+    {"action": "scroll", "direction": "in", "amount": 1}, {"action": "open_app", "name": "cmd"},
+    {"action": "wait", "seconds": 60},
+])
+def test_bad_actions_are_rejected(action):
+    with pytest.raises(BadAction):
+        validate(action, Observation(WindowInfo("", "")), {"notepad": "notepad.exe"})
+
+
+def test_positions():
+    assert to_pixels(0, 0, (-1920, 10, 0, 1090)) == (-1920, 10)
+    assert to_pixels(1000, 1000, (-1920, 10, 0, 1090)) == (-1, 1089)
+
+
+def test_click_by_name_and_by_position(desk):
+    desk.perform({"action": "click", "control_id": 1}, desk.seen)
+    update(desk.root)
+    assert desk.clicks == [(1, 170, 160)]
+    desk.clicks.clear()
+    desk.perform({"action": "right_click", "x": 500, "y": 500}, desk.seen)
+    update(desk.root)
+    assert desk.clicks == [(3, *to_pixels(500, 500, RECT))]
+    desk.clicks.clear()
+    desk.perform({"action": "double_click", "control_id": 1}, desk.seen)
+    update(desk.root)
+    assert ("double", 170, 160) in desk.clicks
+
+
+def test_type_and_keys(desk):
+    desk.perform({"action": "type_text", "text": "Hello, World! 42"}, desk.seen)
+    update(desk.root)
+    assert desk.text.get("1.0", "end-1c") == "Hello, World! 42"
+    desk.perform({"action": "press_keys", "keys": "backspace"}, desk.seen)
+    update(desk.root)
+    assert desk.text.get("1.0", "end-1c") == "Hello, World! 4"
+
+
+def test_scroll(desk):
+    desk.text.insert("1.0", "line\n" * 200)
+    desk.root.update()
+    desk.perform({"action": "scroll", "direction": "down", "amount": 3}, desk.seen)
+    update(desk.root)
+    assert desk.text.yview()[0] > 0
+
+
+@pytest.mark.parametrize("action", [{"action": "click", "control_id": 2},
+                                    {"action": "click", "x": 550, "y": 700}])
+def test_send_button_asks_even_when_clicked_by_position(desk, action):
+    with pytest.raises(Refused):
+        desk.perform(action, desk.seen)
+    assert '"Send"' in desk.asked[0]
+    update(desk.root)
+    assert not desk.clicks
+
+
+@pytest.mark.parametrize("change", ["password", "blocked", "moved", "covered", "run box", "terminal"])
+def test_refusals(desk, change):
+    action = {"action": "type_text", "text": "secret"}
+    if change == "password":
+        desk.eyes.password = True
+    elif change == "blocked":
+        desk.system.window = WindowInfo("My Bank", "chrome.exe", 1, 99, RECT)
+    elif change == "moved":
+        desk.system.window = WindowInfo("Test", "test.exe", 1, 99, (0, 0, 400, 300))
+    elif change == "covered":
+        desk.system.owner, action = 5, {"action": "click", "control_id": 1}
+    elif change == "run box":
+        action = {"action": "press_keys", "keys": "winleft+r"}
+    elif change == "terminal":
+        desk.system.window = WindowInfo("C:\\", "WindowsTerminal.exe", 1, 99, RECT)
+    with pytest.raises(Refused):
+        desk.perform(action, desk.seen)
+    update(desk.root)
+    assert desk.text.get("1.0", "end-1c") == "" and not desk.clicks
+
+
+def test_typing_stops_when_the_window_changes(desk):
+    original, calls = desk.system.window, []
+
+    def active_window():
+        calls.append(1)
+        return original if len(calls) < 5 else WindowInfo("Other", "other.exe", 2, 50, RECT)
+
+    desk.system.active_window = active_window
+    with pytest.raises(Refused):
+        desk.perform({"action": "type_text", "text": "x" * 100}, desk.seen)
+    update(desk.root)
+    assert 0 < len(desk.text.get("1.0", "end-1c")) < 40
+
+
+def test_stop_ends_typing(desk):
+    desk.root.after(100, desk.switch.stop)
+    import threading
+    result = []
+
+    def work():
+        try:
+            desk.perform({"action": "type_text", "text": "x" * 2000}, desk.seen)
+        except Stopped:
+            result.append("stopped")
+
+    thread = threading.Thread(target=work)
+    thread.start()
+    update(desk.root, 0.6)
+    thread.join(1)
+    assert result == ["stopped"]
+
+
+def test_picture_is_the_window_and_small(desk):
+    desk.text.configure(bg="#ff0000")
+    update(desk.root)
+    picture = screen.capture(RECT, 200)
+    assert max(picture.size) == 200
+    assert picture.getpixel((100, 100)) == (255, 0, 0)
+    screen.wait_until_still(RECT, desk.switch)

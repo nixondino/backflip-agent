@@ -2,6 +2,7 @@
 
 These rules live in code on purpose. The AI model cannot change them.
 """
+import os
 import re
 import threading
 
@@ -42,6 +43,13 @@ def _has_word(text, words):
     )
 
 
+# Never usable, whatever config.yaml says: from here the agent could run any command.
+COMMAND_WINDOWS = {
+    "cmd.exe", "powershell.exe", "pwsh.exe", "windowsterminal.exe", "openconsole.exe", "conhost.exe",
+    "wt.exe", "powershell_ise.exe", "regedit.exe", "sechealthui.exe",
+}
+
+
 class Blocklist:
     def __init__(self, config):
         blocked, chats = config["blocked"], config["chats"]
@@ -64,6 +72,10 @@ class Blocklist:
         if window is None:
             return "Windows would not say which app is active"
         process = window.process.lower()
+        if window.pid == os.getpid():
+            return "it is Backflip's own window"
+        if process in COMMAND_WINDOWS or (process == "explorer.exe" and window.title == "Run"):
+            return "it could run commands or change Windows security"
         if process in self._processes:
             return f"{window.process} is on your blocked list"
         word = _has_word(window.title, self._words)
@@ -80,6 +92,7 @@ RISKY_WORDS = [
     "format", "buy", "purchase", "order", "checkout", "subscribe", "install", "uninstall",
     "don't save", "discard", "reset", "turn off", "disable", "apply",
 ]
+REFUSED_KEYS = [{"win", "r"}, {"win", "x"}]  # the Run box and the admin menu
 RISKY_KEYS = [
     {"delete"}, {"shift", "delete"}, {"alt", "f4"}, {"ctrl", "w"}, {"ctrl", "enter"},
 ]
@@ -109,8 +122,15 @@ def review(action, target_name="", in_chat=False):
     if kind == "press_keys":
         keys = action.get("keys", [])
         keys = {k.strip().lower() for k in (keys.split("+") if isinstance(keys, str) else keys)}
+        keys = {{"winleft": "win", "winright": "win", "ctrlleft": "ctrl", "ctrlright": "ctrl", "altleft": "alt",
+                 "altright": "alt", "shiftleft": "shift", "shiftright": "shift", "return": "enter",
+                 "del": "delete", "\n": "enter", "\r": "enter"}.get(k, k) for k in keys}
+        if any(refused <= keys for refused in REFUSED_KEYS):
+            return "refuse"
         if keys in RISKY_KEYS or (in_chat and "enter" in keys):
             return "ask"
-    if kind in ("click", "double_click", "right_click") and _has_word(target_name, RISKY_WORDS):
-        return "ask"
+    if kind in ("click", "double_click", "right_click"):
+        # In a chat, a button without a name could be the send button.
+        if _has_word(target_name, RISKY_WORDS) or (in_chat and not target_name):
+            return "ask"
     return "ask" if action.get("risk", "low") != "low" else "allow"

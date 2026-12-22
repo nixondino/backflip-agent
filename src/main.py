@@ -60,8 +60,21 @@ class Backflip:
             self.start_task("Moving the mouse", lambda: circle_mouse(self.switch))
         elif name == "confirm":
             self.start_task("Asking first", self._test_confirm)
+        elif name == "control":
+            self.start_task("Practising in Notepad", self._test_control)
         elif name == "block":
             self.start_task("Checking the active window", self._test_block)
+
+    def _test_control(self):
+        from . import practice
+        from .actions import BadAction, Hands, Refused
+        hands = Hands(self.switch, self.blocklist, self.app.ask, self.config["apps"])
+        self.app.say("Hands off the mouse and keyboard for about 30 seconds, please.")
+        try:
+            practice.run(hands, self.app.say)
+        except (BadAction, Refused) as error:
+            self.log.info("practice: refused: %s", error)
+            self.app.say(f"Stopped early: {error}.")
 
     def _test_confirm(self):
         answer = self.app.ask('Pretend I am about to delete "test.txt". Go ahead?')
@@ -80,7 +93,7 @@ class Backflip:
         self.hotkey.start()
         keys = keys_present()
         missing = [name.title() for name, found in keys.items() if not found]
-        self.app.say("Phase 1: safety controls. Use the test buttons below.")
+        self.app.say("Phase 2: mouse and keyboard. Use the test buttons below.")
         if missing:
             self.app.say(f"No {' or '.join(missing)} key in .env yet. That is fine until phase 3.")
         try:
