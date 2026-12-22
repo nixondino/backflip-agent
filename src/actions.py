@@ -2,6 +2,7 @@
 import math
 import os
 import subprocess
+from collections import deque
 from dataclasses import dataclass, field
 
 import pyautogui
@@ -12,7 +13,7 @@ from .safety import Stopped, review
 
 pyautogui.FAILSAFE = True  # moving the mouse to a screen corner stops the agent
 pyautogui.PAUSE = 0
-GRAB_PIXELS = 10
+GRAB_PIXELS = 40
 CLICKS = ("click", "double_click", "right_click")
 
 
@@ -92,18 +93,21 @@ def to_pixels(x, y, rect):
 
 def move_mouse(points, switch, step=0.01):
     """Moves along these points. A stop, a corner or a push by the user ends it."""
-    last = None
+    last, pushes = None, deque(maxlen=5)
     try:
         for point in points:
             switch.check()
-            if last and math.dist(pyautogui.position(), last) > GRAB_PIXELS:
-                switch.stop()
-                raise Stopped()
+            if last:
+                # Add up the last few moments, so a bump or a shaky touchpad is not a push.
+                pushes.append(math.dist(pyautogui.position(), last))
+                if sum(pushes) > GRAB_PIXELS:
+                    switch.stop("you moved the mouse")
+                    raise Stopped()
             last = (round(point[0]), round(point[1]))
             pyautogui.moveTo(*last)
             switch.sleep(step)
     except pyautogui.FailSafeException:
-        switch.stop()
+        switch.stop("the mouse was in a screen corner")
         raise Stopped() from None
 
 
@@ -156,7 +160,8 @@ class Hands:
             for _ in range(20):  # wait up to 5 seconds for its window
                 self.switch.sleep(0.25)
                 now = self.system.active_window()
-                if now and (not before or now.hwnd != before.hwnd):
+                if now and now.pid != os.getpid() and (not before or now.hwnd != before.hwnd):
+                    self.switch.sleep(0.5)  # it still has to draw itself
                     break
             return
 

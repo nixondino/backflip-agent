@@ -72,6 +72,7 @@ def test_moving_the_mouse_by_hand_stops_it(backflip, spot):
     mouse.Controller().position = spot
     backflip.worker.join(1)
     assert not backflip.worker.is_alive()
+    assert "mouse" in backflip.switch.reason
 
 
 @pytest.mark.parametrize("how,expected", [("yes", True), ("close", False), ("stop", False), ("timeout", False)])

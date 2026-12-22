@@ -43,8 +43,8 @@ class Backflip:
                 self.app.say(func() or f"{label}: finished.")
                 self.log.info("finished: %s", label)
             except Stopped:
-                self.app.say(f"{label}: stopped.")
-                self.log.info("stopped: %s", label)
+                self.app.say(f"Stopped, because {self.switch.reason}.")
+                self.log.info("stopped: %s, because %s", label, self.switch.reason)
             except ProviderError as error:
                 self.app.say(str(error))
                 self.log.warning("provider: %s", error)

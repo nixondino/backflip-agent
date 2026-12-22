@@ -16,8 +16,11 @@ class StopSwitch:
 
     def __init__(self):
         self._event = threading.Event()
+        self.reason = ""
 
-    def stop(self):
+    def stop(self, reason="you pressed stop"):
+        if not self._event.is_set():
+            self.reason = reason
         self._event.set()
 
     def reset(self):
