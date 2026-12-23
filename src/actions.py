@@ -180,10 +180,10 @@ def circle_mouse(switch, seconds=20, step=0.01):
 
 class Hands:
     def __init__(self, switch, blocklist, ask, apps, system=windows, eyes=controls,
-                 draw=lambda rect, shape, text: None):
+                 draw=lambda rect, shape, text: None, move_banner=lambda: None):
         self.switch, self.blocklist, self.ask = switch, blocklist, ask
         self.apps = {name.lower(): path for name, path in apps.items()}
-        self.system, self.eyes, self.draw = system, eyes, draw
+        self.system, self.eyes, self.draw, self.move_banner = system, eyes, draw, move_banner
         self.goal, self.doubted = "", set()  # what the owner asked for, and chats that did not match it
         self.opened = ""  # the chat that open_chat found for the owner
         self.draft, self.attached = "", []  # what the agent has put in a chat but not sent
@@ -548,6 +548,10 @@ class Hands:
 
     def _click(self, kind, point, window, approved=False):
         owner = self.system.pid_at(*point)
+        if owner == os.getpid() != window.pid:
+            self.move_banner()  # our own pop-up is in the way
+            self.switch.sleep(0.4)
+            owner = self.system.pid_at(*point)
         if owner != window.pid:
             log.info("covered at %s,%s by %s", *point, "Backflip" if owner == os.getpid() else "another program")
             raise Refused("Another window is covering that spot")

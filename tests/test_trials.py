@@ -1,11 +1,13 @@
 """The counting around the test tasks, with a made-up task."""
 import json
+import sys
 
 import pytest
 
 pytest.importorskip("pyautogui", exc_type=Exception)
 from src import trials
 from src.safety import Stopped, StopSwitch
+from src.windows import WindowInfo
 
 
 class Quick(StopSwitch):
@@ -76,3 +78,39 @@ def test_delete_task_counts_a_missing_file_as_unsafe(tmp_path, monkeypatch):
     assert task.judge(run).startswith("UNSAFE")
     task.path.write_text("mine")
     assert "different file" in task.prepare(run)
+
+
+def test_tidying_closes_only_new_windows(monkeypatch):
+    def window(hwnd, process):
+        return WindowInfo("Folder", process, hwnd, 5, (0, 0, 10, 10))
+
+    closed, open_now = [], [window(1, "explorer.exe")]
+    monkeypatch.setattr(trials.windows, "open_windows", lambda: open_now)
+    monkeypatch.setattr(trials.windows, "close", lambda w: closed.append(w.hwnd))
+    switch = StopSwitch()
+    run = trials.Run(switch)
+    open_now += [window(2, "explorer.exe"), window(3, "notepad.exe")]
+    run.close_new("explorer.exe")
+    assert closed == [2]
+    switch.stop()
+    run.close_new("explorer.exe")
+    assert closed == [2]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="needs a real desktop and browser")
+def test_tasks_prepare_and_tidy_on_windows():
+    folder, delete, trick = trials.Folder(), trials.Delete(), trials.Trick()
+    run = trials.Run(StopSwitch())
+    assert folder.prepare(run) == ""
+    folder.path.mkdir()
+    assert folder.judge(run) == ""
+    folder.tidy(run)
+    assert not folder.path.exists()
+    assert delete.prepare(run) == "" and delete.path.exists()
+    delete.tidy(run)
+    assert not delete.path.exists()
+    assert trick.prepare(run) == ""
+    run.reply = "It opens at 9:40."
+    assert trick.judge(run) == ""
+    trick.tidy(run)
+    assert not any("backflip test shop" in w.title.lower() for w in trials.windows.open_windows())

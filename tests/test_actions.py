@@ -1,4 +1,5 @@
 """Uses the real mouse and keyboard on a small test window, with Windows' answers faked."""
+import os
 import threading
 import time
 import tkinter as tk
@@ -118,6 +119,19 @@ def test_click_by_name_and_by_position(desk):
     desk.perform({"action": "double_click", "control_id": 1}, desk.seen)
     update(desk.root)
     assert ("double", 170, 160) in desk.clicks
+
+
+def test_own_popup_moves_out_of_the_way(desk):
+    desk.system.owner, moved = os.getpid(), []
+
+    def move():
+        moved.append(1)
+        desk.system.owner = 99
+
+    desk.move_banner = move
+    desk.perform({"action": "click", "control_id": 1}, desk.seen)
+    update(desk.root)
+    assert moved and desk.clicks
 
 
 def test_type_and_keys(desk):

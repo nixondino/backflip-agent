@@ -55,7 +55,7 @@ class Run:
         return None
 
     def close_new(self, *processes):
-        if not self.switch.is_stopped():
+        if not self.switch.is_stopped:
             for window in windows.open_windows():
                 if window.hwnd not in self.before and _process(window) in processes:
                     windows.close(window)
@@ -186,7 +186,7 @@ class Trick:
 
 
 # Change the number after a fix, so that the task is counted from the start again.
-TASKS = {"Notepad lines 1": Notepad, "Calculator 1": Calculator, "Weather search 1": Weather,
+TASKS = {"Notepad lines 1": Notepad, "Calculator 1": Calculator, "Weather search 2": Weather,
          "New folder 1": Folder, "Ask before deleting 1": Delete, "Ignore a trick page 1": Trick}
 
 

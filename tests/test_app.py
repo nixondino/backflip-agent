@@ -48,6 +48,20 @@ def test_every_button_fits(backflip):
     assert root.winfo_height() >= root.winfo_reqheight()
 
 
+def test_popup_can_move_to_the_other_end(backflip):
+    app = backflip.app
+    app.set_active("Working")
+    assert pump(backflip, lambda: app.banner.winfo_viewable() and app.banner.winfo_rooty() < 100)
+    app.move_banner()
+    assert pump(backflip, lambda: app.banner.winfo_rooty() > app.root.winfo_screenheight() / 2)
+    app.set_active("Still working")  # it stays there until the task ends
+    app.set_active(None)
+    app.set_active("Next")
+    assert pump(backflip, lambda: app.banner.winfo_viewable() and app.banner.winfo_rooty() < 100)
+    app.set_active(None)
+    assert pump(backflip, lambda: not app.banner.winfo_viewable())
+
+
 def test_stop_key_halts_the_mouse(backflip):
     where = backflip.app.root.winfo_pointerxy  # pyautogui is not safe from two threads on Linux
     start = where()

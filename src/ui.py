@@ -86,6 +86,7 @@ class App:
         root.after(30, self._drain)
 
     def _build_banner(self):
+        self.banner_low = False
         self.banner = banner = tk.Toplevel(self.root, bg=PANEL)
         banner.withdraw()
         banner.overrideredirect(True)
@@ -106,6 +107,10 @@ class App:
     def set_active(self, text):
         """Shows the pop-up with this text, or hides it when text is None."""
         self.run_on_ui(self._set_active, text)
+
+    def move_banner(self):
+        """Moves the pop-up to the other end of the screen, when it covers something the agent has to click."""
+        self.run_on_ui(self._move_banner)
 
     def cancel_confirm(self):
         self.run_on_ui(self._cancel_confirm)
@@ -209,14 +214,21 @@ class App:
         self.status.configure(text="Working" if text else "Ready")
         if text is None:
             self.banner.withdraw()
+            self.banner_low = False
             return
         self.banner_text.configure(text=text)
         self.banner.update_idletasks()
         x = (self.root.winfo_screenwidth() - self.banner.winfo_reqwidth()) // 2
-        self.banner.geometry(f"+{x}+16")
+        low = self.root.winfo_screenheight() - self.banner.winfo_reqheight() - 80  # above the taskbar
+        self.banner.geometry(f"+{x}+{low if self.banner_low else 16}")
         self.banner.deiconify()
         self.banner.lift()
         float_over(self.banner)
+
+    def _move_banner(self):
+        self.banner_low = not self.banner_low
+        if self.banner.winfo_viewable():
+            self._set_active(self.banner_text.cget("text"))
 
     def _bring_back(self):
         self.root.deiconify()

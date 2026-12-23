@@ -169,7 +169,8 @@ class Backflip:
             self.app.draw(*what)
 
         asker = trial or self.app
-        hands = Hands(self.switch, self.blocklist, asker.ask, self._apps(), draw=draw)
+        hands = Hands(self.switch, self.blocklist, asker.ask, self._apps(), draw=draw,
+                      move_banner=self.app.move_banner)
         agent = Agent(hands, self.provider, asker.ask_text, show, self.config["ai"]["max_steps"], self)
         window = active_window()
         in_the_way = not window or window.pid == os.getpid()
