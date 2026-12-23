@@ -1,4 +1,4 @@
-# Checks on a Windows machine that Backflip.exe can be made and opens. It uses no keys and publishes nothing.
+# Checks on a Windows machine that Backflip opens from its shortcut and as Backflip.exe. It uses no keys and publishes nothing.
 name: Windows app
 on:
   push:
@@ -21,15 +21,21 @@ jobs:
           robocopy . "D:\Backflip agent" /e /xd .git >nul
           cd /d "D:\Backflip agent"
           call setup.bat <nul
-          echo Y| call build.bat
-      - name: Open the app
+          call shortcut.bat <nul
+          call build.bat <nul
+      - name: Open the app from the shortcut, then as Backflip.exe
         shell: pwsh
         run: |
-          cd "D:\Backflip agent"
-          $app = Start-Process .\Backflip.exe --check -PassThru
-          if (-not $app.WaitForExit(90000)) { $app.Kill(); echo "It did not close by itself." }
-          $link = [Environment]::GetFolderPath("Desktop") + "\Backflip.lnk"
-          "Shortcut: " + (New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath
-          Get-Content logs\backflip.log
-          "{0:N0} MB" -f ((Get-ChildItem app -Recurse | Measure-Object Length -Sum).Sum / 1MB)
-          if (-not (Select-String -Quiet "every part loaded" logs\backflip.log)) { exit 1 }
+          $file = [Environment]::GetFolderPath("Desktop") + "\Backflip.lnk"
+          $link = (New-Object -ComObject WScript.Shell).CreateShortcut($file)
+          "Shortcut: $($link.TargetPath) $($link.Arguments) in $($link.WorkingDirectory), icon $($link.IconLocation)"
+          if (-not (Test-Path $link.IconLocation.Split(",")[0])) { "The icon is missing."; exit 1 }
+          cd $link.WorkingDirectory
+          $runs = @{ $link.TargetPath = "$($link.Arguments) --check"; ".\Backflip.exe" = "--check" }
+          foreach ($program in $runs.Keys) {
+            Remove-Item logs -Recurse -ErrorAction Ignore
+            $app = Start-Process $program $runs[$program] -PassThru
+            if (-not $app.WaitForExit(60000)) { $app.Kill(); "$program did not close by itself." }
+            if (-not (Select-String -Quiet "every part loaded" logs\backflip.log)) { "$program failed."; exit 1 }
+            "$program works."
+          }

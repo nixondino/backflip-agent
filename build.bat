@@ -13,11 +13,6 @@ copy /y build\out\Backflip\Backflip.exe . >nul || (echo Close Backflip, then run
 robocopy build\out\Backflip\app app /mir /njh /njs /ndl /nfl /np >nul
 if errorlevel 8 (echo Close Backflip, then run this again. & goto failed)
 echo Done. Double-click Backflip.exe to open Backflip.
-echo.
-choice /m "Put a Backflip shortcut on your desktop"
-if errorlevel 2 exit /b 0
-powershell -NoProfile -Command "$s = New-Object -ComObject WScript.Shell; $l = $s.CreateShortcut($s.SpecialFolders('Desktop') + '\Backflip.lnk'); $l.TargetPath = \"$pwd\Backflip.exe\"; $l.WorkingDirectory = \"$pwd\"; $l.Save()" || goto failed
-echo The shortcut is on your desktop.
 pause
 exit /b 0
 :failed

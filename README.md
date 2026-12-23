@@ -8,10 +8,12 @@ A Windows desktop agent. You will give it a voice or text command, and it will l
 
 1. Install Python 3.12 from [python.org](https://www.python.org/downloads/).
 2. Double-click `setup.bat`. It installs the libraries into this folder only.
-3. Double-click `build.bat`. It makes `Backflip.exe` in this folder, which takes a few minutes, and offers a desktop shortcut.
-4. Double-click `Backflip.exe` to open Backflip.
+3. Double-click `shortcut.bat`. It puts **Backflip** on your desktop.
+4. Double-click **Backflip** on the desktop to open it. Keep this folder where it is, because the shortcut points here.
 
-Run `build.bat` again after an update. `start.bat` opens Backflip straight from the code, without making the program first. Keep `Backflip.exe` in this folder, because it reads its settings, keys and notes from here.
+If Backflip says something is missing after an update, open it once with `start.bat`, which installs new libraries.
+
+`build.bat` is optional. It makes a `Backflip.exe` in this folder. The program is not signed, so antivirus software may block it. Leave your antivirus on and use the shortcut instead.
 
 API keys go in the `.env` file that `setup.bat` creates. Open it with Notepad and paste each key after its `=`. Never share or commit that file.
 
