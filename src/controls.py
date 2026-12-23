@@ -104,6 +104,20 @@ def _text_of(auto, item):
     return "\n".join(words)
 
 
+def _focused_inside(auto):
+    """WhatsApp only says that its whole page has the focus, so look for the text box in it."""
+    waiting, deadline = deque([auto.GetForegroundControl()]), time.monotonic() + 1.5
+    while waiting and time.monotonic() < deadline:
+        item = waiting.popleft()
+        try:
+            if item.ControlTypeName == "EditControl" and item.HasKeyboardFocus:
+                return item
+            waiting.extend(item.GetChildren())
+        except Exception:  # items can vanish while they are being read
+            continue
+    return None
+
+
 def focused_box():
     """The name, text and place of the text box being typed in, or None if Windows will not say."""
     import uiautomation as auto
@@ -111,6 +125,8 @@ def focused_box():
     with auto.UIAutomationInitializerInThread():
         try:
             item = auto.GetFocusedControl()
+            if item and item.ControlTypeName in ("PaneControl", "DocumentControl", "WindowControl"):
+                item = _focused_inside(auto) or item
             if not item or item.IsPassword:
                 return None
             kind, name = item.ControlTypeName, item.Name or ""
