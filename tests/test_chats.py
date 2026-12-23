@@ -20,6 +20,7 @@ class FakeApp:
         self.people, self.opened, self.hint = people, opened, hint
         self.focus_on, self.typed, self.sent, self.clicks = "message", {"search": "", "message": ""}, [], []
         self.search_works = self.header = True
+        self.loading = 0  # how many looks until the app has loaded
         self.filter, self.old_message = "All", ""
 
     # what Windows would say
@@ -28,6 +29,9 @@ class FakeApp:
         return [(p, (40, 140 + 60 * i, 240, 190 + 60 * i)) for i, p in enumerate(found)]
 
     def named_items(self, window, area):
+        if self.loading:
+            self.loading -= 1
+            return []
         items = [("Edit", "Search", INSIDE), ("Edit", "Type a message", BOX), ("Button", "Voice call", (900, 30, 940, 60))]
         if self.search_works:
             items.append(("Edit", "Search or start a new chat", SEARCH))
@@ -193,6 +197,13 @@ def test_search_box_inside_a_chat_is_never_used(use):
     with pytest.raises(Refused, match="can't find the search box"):
         use(app, "send hello to Asha").do(action="open_chat", name="Asha")
     assert app.clicks == []
+
+
+def test_waits_for_an_app_that_is_still_loading(use):
+    app = FakeApp("Asha")
+    app.loading = 20
+    use(app, "send hello to Asha").do(action="send_message", name="Asha", text="hello")
+    assert app.sent == [("Asha", "hello")]
 
 
 def test_text_left_in_the_box(use):

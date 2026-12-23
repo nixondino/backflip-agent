@@ -353,6 +353,13 @@ def test_a_call_is_never_clicked_by_mistake(desk):
     assert not desk.asked and len(desk.clicks) == 1
 
 
+def test_own_chat_can_be_clicked(desk):
+    in_window(desk, CHAT, Control(1, "DataItem", "+00 123 (You) Monday Pinned chat", (150, 150, 350, 190)))
+    desk.perform({"action": "click", "control_id": 1, "reason": "Click on your own chat to open it."}, desk.seen)
+    update(desk.root)
+    assert len(desk.clicks) == 1
+
+
 def test_wrong_chat_is_noticed(desk, tmp_path):
     in_window(desk, CHAT)
     desk.eyes.names = ["Ravi", "Video call"]

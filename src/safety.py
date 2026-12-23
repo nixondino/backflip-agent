@@ -174,7 +174,7 @@ def is_own_chat(name):
 
 
 def means_own_chat(text):
-    return bool(re.search(r"\b(myself|my ?self|my own|my chat|my number|to me|me|you)\b", text, re.IGNORECASE))
+    return bool(re.search(r"\b(myself|my ?self|my own|my chat|my number|to me|me|you)\b|\b(your own|own chat)\b", text, re.IGNORECASE))
 
 
 def same_number(text, name):

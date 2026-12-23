@@ -1,4 +1,6 @@
 """Reads the names and positions of buttons and fields from Windows."""
+import logging
+import re
 import time
 from collections import deque
 from dataclasses import dataclass
@@ -11,6 +13,7 @@ USEFUL = {
     "SliderControl", "SplitButtonControl", "TabItemControl", "TreeItemControl",
 }
 MAX_CONTROLS, MAX_SECONDS = 150, 3
+log = logging.getLogger("backflip")
 
 
 @dataclass(frozen=True)
@@ -82,6 +85,25 @@ def typing_into_password():
             return None
 
 
+def _text_of(auto, item):
+    """What is written in a text box. Chat apps do not all offer the same way to read it."""
+    for name, read in (("TextPattern", lambda p: p.DocumentRange.GetText(5000)), ("ValuePattern", lambda p: p.Value)):
+        try:
+            pattern = item.GetPattern(getattr(auto.PatternId, name))
+            if pattern:
+                return read(pattern) or ""
+        except Exception:
+            continue
+    words, waiting = [], deque([(item, 0)])
+    while waiting:
+        part, depth = waiting.popleft()
+        if part.ControlTypeName == "TextControl" and part.Name:
+            words.append(part.Name)
+        if depth < 4:
+            waiting.extend((child, depth + 1) for child in part.GetChildren())
+    return "\n".join(words)
+
+
 def focused_box():
     """The name, text and place of the text box being typed in, or None if Windows will not say."""
     import uiautomation as auto
@@ -89,13 +111,17 @@ def focused_box():
     with auto.UIAutomationInitializerInThread():
         try:
             item = auto.GetFocusedControl()
-            if not item or item.ControlTypeName != "EditControl" or item.IsPassword:
+            if not item or item.IsPassword:
                 return None
-            pattern = item.GetPattern(auto.PatternId.TextPattern) or item.GetPattern(auto.PatternId.ValuePattern)
-            text = pattern.DocumentRange.GetText(5000) if hasattr(pattern, "DocumentRange") else pattern.Value
+            kind, name = item.ControlTypeName, item.Name or ""
+            if kind != "EditControl" and not (kind in ("GroupControl", "CustomControl", "ComboBoxControl")
+                                              and re.search(r"message|search", name, re.IGNORECASE)):
+                log.info("focus: on a %s, not a text box", kind)
+                return None
             r = item.BoundingRectangle
-            return item.Name or "", text.strip(), (r.left, r.top, r.right, r.bottom)
-        except Exception:
+            return name, _text_of(auto, item).strip(), (r.left, r.top, r.right, r.bottom)
+        except Exception as error:
+            log.info("focus: could not read it: %s", type(error).__name__)
             return None
 
 

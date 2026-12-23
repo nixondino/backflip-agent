@@ -27,7 +27,14 @@ def _log_layout(hands, window):
 
 def find_search_box(hands, window):
     """The search box above the list of chats. The one inside a chat is on the right, so it never counts."""
-    items = [c for c in hands.eyes.named_items(window, (0, 0, 0.45, 0.3)) if not c.is_password]
+    for turn in range(40):  # an app that was just opened can take half a minute to load
+        items = [c for c in hands.eyes.named_items(window, (0, 0, 0.45, 0.3)) if not c.is_password]
+        if any(c.kind == "Edit" or "search" in c.name.lower() for c in items):
+            break
+        # A loaded window without a search box has plenty else in it.
+        if turn >= 5 and len(items) > 15:
+            break
+        hands.switch.sleep(0.75)
     boxes = [c for c in items if c.kind == "Edit"] or [
         c for c in items if "search" in c.name.lower() and c.kind in ("ComboBox", "Text", "Button", "Group", "Custom")]
     if boxes:

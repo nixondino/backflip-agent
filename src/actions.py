@@ -11,7 +11,7 @@ import pyautogui
 from pynput import keyboard, mouse
 
 from . import chats, controls, files, screen, windows
-from .safety import HARMLESS_IN_SETTINGS, Stopped, is_calculator_clear, is_settings, open_chat, review, sends, shares_a_word
+from .safety import HARMLESS_IN_SETTINGS, Stopped, is_calculator_clear, is_own_chat, is_settings, open_chat, review, sends, shares_a_word
 
 log = logging.getLogger("backflip")
 
@@ -303,6 +303,8 @@ class Hands:
         """The model sometimes gives the number of the wrong control, such as a call
         button instead of a person. So it also has to say what it means to click."""
         wanted = action.get("target") or action.get("reason") or ""
+        if is_own_chat(target.name) and re.search(r"\b(my|your|own|yourself|myself)\b", wanted, re.IGNORECASE):
+            return
         if target.name and target.kind != "Edit" and not shares_a_word(wanted, target.name) and not (
                 _words(wanted) & _words(target.name) - {"chat", "chats", "the", "to", "a", "open", "click", "on", "and"}):
             log.info("chat: wrong control, so not clicked: %s", target.kind)
