@@ -47,6 +47,10 @@ Say or type who it is and what the chat is about, for example: "Reply to Asha fo
 
 When Backflip asks before sending in any chat, you can click, or say "yes", "send it" or "no" in English. While Backflip answers for you, you can also say "say that I'm late" to change the reply, or "stop". The microphone is on while that question is open, and what it hears goes to Groq. It can't tell whose voice it is, so a "yes" from somebody else or from a video could also send the message. Deleting, closing apps and everything else still needs a click.
 
+### Answering its questions
+
+When Backflip needs more than a yes or no, such as "Which Asha do you mean?", say your answer in English or Tamil, or type it. What it heard appears in the box. If it was clear, it is used after 4 seconds. Say it again to change it, click it to edit, or say "cancel". If it was not clear, it waits for a "yes" or Enter. The microphone is on until you answer or start typing, and the recording goes to Google, or to Groq as the backup.
+
 ### Looking things up
 
 It searches the web through Groq, and saves each answer as a note in the `vault` folder. To browse the notes, choose **Open folder as vault** in Obsidian and pick that folder. It reads its own notes before searching again. The vault stays on your PC and is never committed.

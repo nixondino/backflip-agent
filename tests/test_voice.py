@@ -399,3 +399,72 @@ def test_popup_still_works_without_a_microphone(backflip, monkeypatch):
     assert pump(backflip, lambda: "please click" in backflip.app.output.get("1.0", "end") and backflip.app._confirm)
     backflip.app._confirm[1](False)
     assert pump(backflip, lambda: result == [False])
+
+
+def answer(text, clear=True, for_me=True):
+    return {"heard": text, "answer": text, "clear": clear, "for_me": for_me}
+
+
+@pytest.mark.parametrize("heard,expected,shown", [
+    ([answer("at six")], "at six", [("at six", 4)]),
+    ([answer("at six"), answer("no, at seven")], "no, at seven", [("at six", 4), ("no, at seven", 4)]),
+    ([answer("at sicks", clear=False), answer("Yes.")], "at sicks", [("at sicks", None)]),
+    ([answer("at six"), answer("No."), answer("at ten")], "at ten", [("at six", 4), ("", None), ("at ten", 4)]),
+    ([answer("Yes.")], "Yes.", [("Yes.", 4)]),  # the question itself can be a yes or no question
+    ([answer("Cancel.")], "", []),
+    ([answer("news on TV", for_me=False)], None, []),
+    ([answer("at six"), answer("talk", for_me=False)], None, [("at six", 4), ("at six", None)]),  # then silence is no yes
+])
+def test_answers_in_words(monkeypatch, heard, expected, shown):
+    heard, offered, ended = list(heard), [], threading.Event()
+    settings = {**SETTINGS, "engine": "gemini", "run_after_seconds": 4}
+
+    def hear(ended, switch, wait, **more):
+        if heard:
+            return LOUD
+        if wait == 600:
+            ended.set()
+
+    gemini = type("G", (), {"listen": lambda self, system, wav, schema, switch: "When?" in system and heard.pop(0)})()
+    monkeypatch.setattr(voice, "hear", hear)
+    said = voice.hear_words(ended, lambda *what: offered.append(what), "When?", settings, StopSwitch(), gemini, None)
+    assert said == expected and offered == shown
+
+
+def test_backup_voice_needs_a_yes(monkeypatch):
+    monkeypatch.setattr(voice, "to_text", lambda sound, settings, switch, count=None: ("at six", "english"))
+    heard = voice.understand_answer(LOUD, "When?", SETTINGS, StopSwitch(), FakeGemini(ProviderError("limit")), None)
+    assert heard.command == "at six" and not heard.clear and heard.for_me
+
+
+@pytest.mark.parametrize("how", ["voice", "typing"])
+def test_question_popup_listens(backflip, monkeypatch, how):
+    result, go = [], threading.Event()
+
+    def hear_words(ended, offer, question, *rest):
+        offer("at six", 4)
+        while not ended.wait(0.02):
+            if go.is_set():
+                return "at six"
+
+    monkeypatch.setattr(voice, "hear_words", hear_words)
+    monkeypatch.setattr(backflip, "provider", type("P", (), {"providers": []})())
+    thread = threading.Thread(target=lambda: result.append(backflip.ask_text_aloud("When?")), daemon=True)
+    thread.start()
+    app = backflip.app
+    assert pump(backflip, lambda: app._confirm and app.answer_box.get() == "at six")
+    assert "4 seconds" in app.hint.cget("text")
+    if how == "voice":
+        go.set()
+    else:
+        app.answer_box.focus_force()
+        app.answer_box.event_generate("<Key>", keysym="x")
+        assert pump(backflip, lambda: "Press Enter" in app.hint.cget("text"))
+        go.set()
+        assert not pump(backflip, lambda: result, 0.4)  # what was heard no longer counts
+        app.answer_box.delete(0, "end")
+        app.answer_box.insert(0, "at nine")
+        app.answer_box.event_generate("<Return>")
+    assert pump(backflip, lambda: not thread.is_alive())
+    assert result == ["at six" if how == "voice" else "at nine"]
+    assert pump(backflip, lambda: app._confirm is None)

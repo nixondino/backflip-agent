@@ -218,6 +218,25 @@ class Backflip:
         self.app.set_note(self.usage.text())
         return answer if change else answer is True
 
+    def ask_text_aloud(self, question):
+        """Asks for something in words. The owner can type it, or just say it."""
+        from . import voice
+        gemini = next((p for p in self.provider.providers if hasattr(p, "listen")), None)
+
+        def listen(ended, offer):
+            try:
+                return voice.hear_words(ended, offer, question, self.config["voice"], self.switch, gemini, self.usage.count)
+            except Stopped:
+                pass
+            except ProviderError as error:
+                self.app.say(f"I can't hear your answer, so please type it. {error}")
+            except Exception:
+                self.log.exception("failed: hearing the answer")
+
+        answer = self.app.ask_text(question, listen)
+        self.app.set_note(self.usage.text())
+        return answer
+
     def reply_for_me(self, hands, who, goal, lessons):
         """Answers one person's messages until the owner stops it."""
         from .replies import Replies
@@ -232,7 +251,7 @@ class Backflip:
             self.app.say(f"  {text}")
             self.app.set_active(f"{text[:70]}  ·  Ctrl+Alt+Q stops")
 
-        return Replies(hands, goal, draft, lambda question: self.ask_aloud(question, change=True), self.app.ask_text,
+        return Replies(hands, goal, draft, lambda question: self.ask_aloud(question, change=True), self.ask_text_aloud,
                        show, self.config["chats"]["reply_minutes"], lessons).run(who)
 
     def command(self, hands, action, path):
@@ -299,7 +318,8 @@ class Backflip:
         asker = trial or self.app
         hands = Hands(self.switch, self.blocklist, asker.ask, self._apps(), draw=draw,
                       move_banner=self.app.move_banner, ask_aloud=None if trial else self.ask_aloud)
-        agent = Agent(hands, self.provider, asker.ask_text, show, self.config["ai"]["max_steps"], self)
+        agent = Agent(hands, self.provider, trial.ask_text if trial else self.ask_text_aloud, show,
+                      self.config["ai"]["max_steps"], self)
         window = active_window()
         in_the_way = not window or window.pid == os.getpid()
         if in_the_way:

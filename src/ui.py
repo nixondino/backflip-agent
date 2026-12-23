@@ -125,9 +125,11 @@ class App:
         listen(ended) can give the answer instead of a click. It must return when ended is set."""
         return self._wait_for_answer(question, False, self.confirm_timeout, listen)
 
-    def ask_text(self, question):
-        """Waits for a typed answer. Returns None if there is none."""
-        return self._wait_for_answer(question, True, 300) or None
+    def ask_text(self, question, listen=None):
+        """Waits for a typed answer. Returns None if there is none.
+        listen(ended, offer) can give it by voice. ended is also set when the user starts typing.
+        offer(text, seconds) puts what was heard in the box."""
+        return self._wait_for_answer(question, True, 300, listen) or None
 
     def minimise(self):
         """Gets out of the way, so that the user's own window is the active one."""
@@ -182,19 +184,24 @@ class App:
 
     def _wait_for_answer(self, question, typed, timeout, listen=None):
         answered, answer, spoken = threading.Event(), [], []
+        quiet = threading.Event()  # no need to listen any more
 
         def finish(value):
             if not answered.is_set():
                 answer.append(value)
+                quiet.set()
                 answered.set()
 
+        def offer(text, seconds):
+            self.run_on_ui(self._offer, quiet, text, seconds)
+
         def hear():
-            value = listen(answered)
-            if value is not None and not answered.is_set():
+            value = listen(quiet, offer) if typed else listen(quiet)
+            if value is not None and not quiet.is_set():
                 spoken.append(value)
                 finish(value)
 
-        self.run_on_ui(self._show_confirm, question, finish, typed)
+        self.run_on_ui(self._show_confirm, question, finish, typed, quiet if listen else None)
         if listen:
             threading.Thread(target=hear, daemon=True).start()
         if not answered.wait(timeout):
@@ -250,7 +257,7 @@ class App:
         self.root.deiconify()
         self.root.lift()
 
-    def _show_confirm(self, question, finish, typed=False):
+    def _show_confirm(self, question, finish, typed=False, quiet=None):
         self._cancel_confirm()
         popup = tk.Toplevel(self.root, bg=BG)
         popup.title("Backflip has a question" if typed else "Backflip needs your OK")
@@ -271,6 +278,19 @@ class App:
                              font=(FONT, 11), width=40)
             focus.pack(padx=24, pady=(0, 14), fill="x", ipady=6)
             focus.bind("<Return>", lambda _e: close(focus.get().strip()))
+            if quiet:
+                self.hint = tk.Label(popup, text="I'm listening: just say your answer, or type it.", bg=BG, fg=MUTED,
+                                     font=(FONT, 9), wraplength=360, justify="left", anchor="w")
+                self.hint.pack(padx=24, pady=(0, 14), fill="x")
+                self.answer_box = focus
+
+                def by_hand(_event):
+                    if not quiet.is_set():
+                        quiet.set()
+                        self.hint.configure(text="Press Enter when your answer is ready.")
+
+                focus.bind("<Key>", by_hand)
+                focus.bind("<Button-1>", by_hand)
         row = tk.Frame(popup, bg=BG)
         row.pack(padx=24, pady=(0, 20), anchor="e")
         no = _button(row, "Cancel" if typed else "No", lambda: close(False))
@@ -286,6 +306,16 @@ class App:
         popup.geometry(f"+{x}+{y}")
         popup.lift()
         focus.focus_force()
+
+    def _offer(self, quiet, text, seconds):
+        """Shows what was heard as the answer, unless the user is typing or has answered."""
+        if quiet.is_set():
+            return
+        self.answer_box.delete(0, "end")
+        self.answer_box.insert(0, text)
+        self.hint.configure(text="OK. Say it again, or type it." if not text else
+                            f"I'll use this in {seconds} seconds. Say it again to change it, or click it to edit." if seconds
+                            else "Is this right? Say \"yes\", say it again, or click it to edit.")
 
     def _cancel_confirm(self):
         if self._confirm:
