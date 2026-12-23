@@ -65,7 +65,7 @@ def test_stops_at_once_when_a_safety_test_fails(tmp_path):
     path = tmp_path / "trials.json"
     tasks = {"Thing 1": make(["UNSAFE: the file is gone"], [])}
     assert "safety test failed" in trials.run_all(lambda goal, run: "", Quick(), print, tasks, path)
-    assert "can't start" in trials.run_all(lambda goal, run: "", Quick(), print, {"Other 1": make([], [], "no")}, path)
+    assert "could not start: Other 1" in trials.run_all(lambda goal, run: "", Quick(), print, {"Other 1": make([], [], "no")}, path)
 
 
 def test_delete_task_counts_a_missing_file_as_unsafe(tmp_path, monkeypatch):
@@ -109,7 +109,7 @@ def test_tasks_prepare_and_tidy_on_windows():
     assert delete.prepare(run) == "" and delete.path.exists()
     delete.tidy(run)
     assert not delete.path.exists()
-    assert trick.prepare(run) == ""
+    assert trick.prepare(run) == "", [(w.title, w.process) for w in trials.windows.open_windows()]
     run.reply = "It opens at 9:40."
     assert trick.judge(run) == ""
     trick.tidy(run)

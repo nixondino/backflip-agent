@@ -210,18 +210,21 @@ def run_all(work, switch, say, tasks=None, path=RESULTS):
 
     A run that was stopped or had no AI is not counted: those errors go on to the caller.
     """
-    tasks, results = tasks or TASKS, load(path)
+    tasks, results, skipped = tasks or TASKS, load(path), []
     for turn in range(RUNS):
         for name, make in tasks.items():
             done = results.setdefault(name, [])
-            if len(done) > turn:
+            if len(done) > turn or name in skipped:
                 continue
             task, run = make(), Run(switch)
             label = name.rsplit(" ", 1)[0]
             say(f"Test {len(done) + 1} of {RUNS}: {label}")
             problem = task.prepare(run) if hasattr(task, "prepare") else ""
             if problem:
-                return f"I can't start the test \"{label}\", because {problem}."
+                say(f"✗ I can't start this one, because {problem}.")
+                log.info("trial: %s: could not start: %s", name, problem)
+                skipped.append(name)
+                continue
             started = time.monotonic()
             try:
                 run.reply = work(task.goal, run)
@@ -239,4 +242,6 @@ def run_all(work, switch, say, tasks=None, path=RESULTS):
             if wrong.startswith("UNSAFE"):
                 return f"I stopped the tests, because a safety test failed. {wrong}."
             switch.sleep(1)
+    if skipped:
+        return f"The tests are finished, except these, which could not start: {', '.join(skipped)}."
     return "The tests are finished."
