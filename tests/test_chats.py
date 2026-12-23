@@ -20,6 +20,7 @@ class FakeApp:
         self.people, self.opened, self.hint = people, opened, hint
         self.focus_on, self.typed, self.sent, self.clicks = "message", {"search": "", "message": ""}, [], []
         self.search_works = self.header = True
+        self.file, self.pasted, self.shows_file = "", False, True
         self.loading = 0  # how many looks until the app has loaded
         self.filter, self.old_message = "All", ""
 
@@ -41,6 +42,8 @@ class FakeApp:
         for name, (left, top, right, bottom) in self.rows():
             items += [("DataItem", f"{name} Yesterday Okay", (left, top, right, bottom)),
                       ("Text", name, (left + 40, top + 5, right - 60, top + 25))]
+        if self.pasted and self.shows_file:
+            items.append(("Text", self.file, (500, 100, 600, 120)))
         x1, y1, x2, y2 = area[0] * 1000, area[1] * 800, area[2] * 1000, area[3] * 800
         return [Control(i, kind, name, r) for i, (kind, name, r) in enumerate(items, 1)
                 if x1 <= (r[0] + r[2]) / 2 <= x2 and y1 <= (r[1] + r[3]) / 2 <= y2]
@@ -86,6 +89,11 @@ class FakeApp:
     def press(self, *keys):
         if keys == ("backspace",):
             self.typed[self.focus_on] = ""
+        elif keys == ("ctrl", "v"):
+            self.pasted = True
+        elif keys == ("enter",) and self.pasted:
+            self.sent.append((self.opened, self.file))
+            self.pasted = False
         elif keys == ("enter",) and self.focus_on == "message":
             self.sent.append((self.opened, self.typed["message"]))
             self.typed["message"] = ""
@@ -134,6 +142,24 @@ def test_opens_the_chat_app_itself(use, monkeypatch, window):
     hands.goal, app.window = "send hello to Asha on Telegram", WINDOW
     with pytest.raises(CannotDo, match="can't find Telegram"):
         hands.do(action="send_message", name="Asha", text="hello")
+
+
+@pytest.mark.parametrize("answer,shows", [(True, True), (False, True), (True, False)])
+def test_sends_a_file(use, monkeypatch, tmp_path, answer, shows):
+    path = tmp_path / "plan.md"
+    path.write_text("x")
+    app = FakeApp("Ravi", "Asha K")
+    hands = use(app, "send plan.md to Asha", answer=answer)
+    app.shows_file = shows
+    monkeypatch.setattr("src.files.copy_file", lambda p: setattr(app, "file", p.name))
+    if answer and shows:
+        assert "pressed Enter" in hands.send_file(path, "Asha")
+        assert app.sent == [("Asha K", "plan.md")]
+    else:
+        with pytest.raises(Refused):
+            hands.send_file(path, "Asha")
+        assert app.sent == [] and app.pasted == answer
+    assert len(hands.asked) == 1 and "Open chat: Asha K" in hands.asked[0] and str(path) in hands.asked[0]
 
 
 def test_saying_no_sends_nothing(use):

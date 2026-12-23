@@ -18,7 +18,7 @@ def is_secret(name):
 
 
 def find(name, folders, limit=8, seconds=6):
-    """Returns the newest files whose name holds every word that was asked for."""
+    """Returns the files whose name holds every word that was asked for: exact names first, then the newest."""
     words = name.lower().replace(".", " ").replace("_", " ").replace("-", " ").split()
     found, seen, deadline = [], set(), time.monotonic() + seconds
     for folder in folders:
@@ -29,12 +29,12 @@ def find(name, folders, limit=8, seconds=6):
                 if words and all(w in file.lower() for w in words) and not is_secret(file) and path not in seen:
                     seen.add(path)
                     try:
-                        found.append((path.stat().st_mtime, path))
+                        found.append((file.lower() == name.strip().lower(), path.stat().st_mtime, path))
                     except OSError:
                         continue
             if time.monotonic() > deadline:
                 break
-    return [path for _, path in sorted(found, reverse=True)[:limit]]
+    return [path for *_, path in sorted(found, reverse=True)[:limit]]
 
 
 def drop_list(path):

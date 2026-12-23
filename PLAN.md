@@ -77,6 +77,7 @@ Confirm model names and limits in the official docs at build time, because they 
 | `close_app` | `name`. It asks, closes, and checks that it is gone |
 | `open_chat`, `send_message` | `name`, `text`. Fixed steps in code. It asks before sending |
 | `find_file` | `name`. It returns file names only |
+| `send_file` | `name`, `file_id`. Fixed steps in code. It asks before sending |
 | `attach_file` | `file_id`. Only in a chat, and it does not send |
 | `look_up`, `study` | `query`. `study` runs in the background |
 | `draw` | `control_id`, or `x` and `y`, plus `shape` and `text` |

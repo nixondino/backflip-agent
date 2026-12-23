@@ -17,10 +17,10 @@ def _middle(rect):
     return (rect[0] + rect[2]) // 2, (rect[1] + rect[3]) // 2
 
 
-def _log_layout(hands, window):
-    """Notes what kinds of things are on the left, without any names or messages."""
+def _log_layout(hands, window, area=(0, 0, 0.5, 0.4)):
+    """Notes what kinds of things are in one part, without any names or messages."""
     left, top, *_ = window.rect
-    for item in hands.eyes.named_items(window, (0, 0, 0.5, 0.4))[:40]:
+    for item in hands.eyes.named_items(window, area)[:40]:
         words = [w if w in COMMON else "*" for w in re.findall(r"\w+", item.name.lower())[:6]]
         log.info("chat layout: %s %s at %s,%s", item.kind, words, item.rect[0] - left, item.rect[1] - top)
 
@@ -194,6 +194,17 @@ def _left_over(box):
 def send_message(hands, window, who, text):
     """Opens the chat, types, asks the owner, sends, and checks that it left the box."""
     note = open_chat(hands, window, who)
+    _clear_message_box(hands, window)
+    hands.perform({"action": "type_text", "text": text}, hands.look())
+    hands.switch.sleep(0.3)
+    box = _message_box(hands, window)
+    if box and not box[1]:
+        raise hands.Refused("The message did not go into the message box")
+    return f"{note} {hands.perform({'action': 'press_keys', 'keys': 'enter'}, hands.look())}"
+
+
+def _clear_message_box(hands, window):
+    """Old text would be sent together with the new message, so ask and remove it."""
     old = _left_over(_message_box(hands, window))
     if old:
         if not hands.confirm(f"The message box in this chat already has text in it:\n\n\"{old[:300]}\"\n\n"
@@ -202,9 +213,35 @@ def send_message(hands, window, who, text):
         pyautogui.hotkey("ctrl", "a")
         pyautogui.press("backspace")
         hands.switch.sleep(0.2)
-    hands.perform({"action": "type_text", "text": text}, hands.look())
-    hands.switch.sleep(0.3)
-    box = _message_box(hands, window)
-    if box and not box[1]:
-        raise hands.Refused("The message did not go into the message box")
-    return f"{note} {hands.perform({'action': 'press_keys', 'keys': 'enter'}, hands.look())}"
+
+
+def _count(hands, window, path):
+    """How many times the file's name can be seen in the chat."""
+    return sum(path.name.lower() in c.name.lower() for c in hands.eyes.named_items(window, (0.26, 0, 1, 1)))
+
+
+def send_file(hands, window, who, path):
+    """Opens the chat, asks the owner, then attaches the file and sends it."""
+    open_chat(hands, window, who)
+    _clear_message_box(hands, window)
+    chat, _ = hands.check_chat(window)
+    if not hands.confirm(f"I want to send this file.\n\n{chat}\n\nFile: {path}\n\nGo ahead?", window):
+        raise hands.Declined("You said no")
+    hands.check_chat(window)  # the popup takes time, and the chat must still be the same
+    _go_to_message_box(hands, window)
+    before = _count(hands, window, path)
+    hands.paste_file(path, window)
+    for _ in range(20):  # up to 10 seconds until the app shows the file
+        hands.switch.sleep(0.5)
+        if _count(hands, window, path) > before:
+            break
+    else:
+        _log_layout(hands, window, (0.26, 0, 1, 1))
+        raise hands.CannotDo("I pasted the file, but the chat app did not show it, so I did not send it. "
+                             "Please have a look at the chat.")
+    hands.switch.sleep(0.7)
+    hands.look()  # stops here if another window came to the front
+    pyautogui.press("enter")
+    hands.switch.sleep(2)
+    log.info("chat: pressed enter to send a file")
+    return "I pressed Enter to send the file. Check the picture to see that it is in the chat."

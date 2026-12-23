@@ -128,7 +128,8 @@ def validate(action, seen, apps):
             need(len(action["text"]) <= 5000, "text is too long")
     elif kind == "find_file":
         need(isinstance(action.get("name"), str) and action["name"].strip(), "name is missing")
-    elif kind == "attach_file":
+    elif kind in ("attach_file", "send_file"):
+        need(kind == "attach_file" or str(action.get("name") or "").strip(), "name is missing: who is the chat with?")
         need(isinstance(action.get("file_id"), int), "file_id is missing. Use find_file first")
     elif kind in ("look_up", "study"):
         need(isinstance(action.get("query"), str) and action["query"].strip(), "query is missing")
@@ -314,7 +315,7 @@ class Hands:
         """What could be the name of the open chat. In a browser there is too much else at the top."""
         return [] if window.process.lower() in BROWSERS else [*self.eyes.names_at_top(window), window.title]
 
-    def _check_chat(self, window):
+    def check_chat(self, window):
         """Returns a line about the open chat for the popup, and True if it is the one
         the owner asked for. The first time it is not, the model has to look again."""
         name, right = open_chat(self.chat_names(window), self.goal)
@@ -345,6 +346,21 @@ class Hands:
             raise Refused("Something else is in that place now, so I need to look again")
         return target
 
+    def send_file(self, path, who):
+        """The whole way: opens the chat, asks, attaches and sends."""
+        self.switch.check()
+        if not path.is_file():
+            raise Refused("That file is not there any more")
+        return chats.send_file(self, self._chat_app(), who, path)
+
+    def paste_file(self, path, window):
+        try:
+            files.copy_file(path)
+        except OSError as error:
+            raise Refused(str(error)) from error
+        self._same_window(Observation(window))
+        pyautogui.hotkey("ctrl", "v")
+
     def attach(self, path, seen):
         """Pastes a file into the open chat. That only prepares it: sending it is a
         separate step, which the user has to approve."""
@@ -354,16 +370,11 @@ class Hands:
         if not path.is_file():
             raise Refused("That file is not there any more")
         window = self._same_window(seen)
-        chat, right = self._check_chat(window)
+        chat, right = self.check_chat(window)
         if not right and not self.confirm(f"I want to attach a file here.\n\n{chat}\n\nFile: {path}\n\nGo ahead?",
                                            window):
             raise Declined("You said no")
-        try:
-            files.copy_file(path)
-        except OSError as error:
-            raise Refused(str(error)) from error
-        self._same_window(seen)
-        pyautogui.hotkey("ctrl", "v")
+        self.paste_file(path, seen.window)
         self.attached.append(str(path))
 
     def open_app(self, name, *arguments):
@@ -501,7 +512,7 @@ class Hands:
         chat = ""
         if in_chat and verdict != "refuse" and not _is_search(box) and (
                 action["action"] == "type_text" or sends(action, name) or (verdict == "ask" and (self.draft or self.attached))):
-            chat, right = self._check_chat(window)
+            chat, right = self.check_chat(window)
             if not right:
                 verdict = "ask"
         if verdict == "refuse":

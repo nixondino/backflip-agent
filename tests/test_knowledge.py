@@ -24,6 +24,8 @@ def test_find_files(tmp_path):
          "node_modules/physics report.js", "physics report password.txt", ".env", "server.pem")
     assert [p.name for p in files.find("physics report", [str(tmp_path)])] == [
         "Physics_Report.pdf", "physics report v1.docx"]
+    make(tmp_path, "my plan.md", "sub/plan.md")
+    assert [p.name for p in files.find("plan.md", [str(tmp_path)])] == ["plan.md", "my plan.md"]
     assert files.find("env", [str(tmp_path)]) == files.find("server", [str(tmp_path)]) == []
     assert files.find("", [str(tmp_path)]) == files.find("physics", [str(tmp_path / "missing")]) == []
 

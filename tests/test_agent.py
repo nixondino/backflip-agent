@@ -224,6 +224,14 @@ def test_find_and_attach_a_file():
     assert "Use find_file first" in ai.prompts[1] and "2. report.pdf (in old)" in ai.prompts[2]
 
 
+def test_send_a_file():
+    hands, sent = FakeHands(), []
+    hands.send_file = lambda path, who: sent.append((path, who)) or "Pressed."
+    ai = FakeAI(step("find_file", name="plan"), step("send_file", file_id=1, name="Asha"), DONE)
+    assert run_with(FakeTools([Path("/docs/plan.md")]), ai, hands)[0] == "All done"
+    assert sent == [(Path("/docs/plan.md"), "Asha")] and "Pressed." in ai.prompts[2]
+
+
 def test_look_up_notes_and_study():
     ai = FakeAI(step("look_up", query="How?"), DONE)
     assert run_with(FakeTools(), ai)[0] == "All done"
