@@ -251,6 +251,14 @@ def test_asks_what_to_write_instead_of_making_it_up(first):
     assert "The owner answered: buy milk" in ai.prompts[1]
 
 
+def test_a_sent_message_ends_a_simple_task(monkeypatch):
+    for goal, quick in (("send hi to my own chat", True), ("send hi to my own chat and open Notepad", False)):
+        hands, ai = FakeHands(), FakeAI(step("send_message", name="my own chat", text="hi"), DONE)
+        monkeypatch.setattr(hands, "perform", lambda action, seen: "The message left the box.")
+        reply = Agent(hands, ai, lambda q: "ok", lambda s: None).run(goal)
+        assert reply == ("I sent the message to your own chat." if quick else "All done") and len(ai.prompts) == 1 + (not quick)
+
+
 def test_a_request_that_hangs_is_sent_again(monkeypatch):
     switch, tries = StopSwitch(), []
     monkeypatch.setattr(switch, "sleep", lambda seconds: None)

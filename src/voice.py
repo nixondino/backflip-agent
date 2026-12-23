@@ -68,9 +68,12 @@ ANSWER_SCHEMA = {
                    "for_me": {"type": "boolean"}},
     "required": ["heard", "answer", "clear", "for_me"],
 }
-YES = ("yes", "yes send", "yes send it", "send", "send it", "send that", "send now", "yes do it", "yes go ahead", "go ahead")
-NO = ("no", "nope", "no don't", "don't send", "don't send it", "do not send", "do not send it", "no don't send it", "cancel",
-      "no cancel")
+# A spoken answer counts if it holds one of the first words, and nothing but these words. So "okay, send the
+# message" is a yes, and "yes, I saw that film" is not. The last few are Tamil words in English letters.
+YES = set("yes yeah yep yup ya ok okay sure send ahead aama ama aamaa seri sari anuppu".split())
+YES_TOO = set("it this that the message file now do go you can to him her them".split())
+NO = set("no nope nah don't not cancel never venam vendam venda".split())
+NO_TOO = set("do send it this that the message file now mind".split())
 STOP = ("stop", "stop it", "stop replying", "stop answering", "no stop")
 CHANGE = re.compile(r"\W*(?:no\W+)?(?:please\W+)?(say|tell|change|make|ask|write|reply|add)\b.*\w", re.IGNORECASE | re.DOTALL)
 FRAME = RATE // 20  # speech is found in steps of a twentieth of a second
@@ -116,10 +119,11 @@ def _loudness(frame):
     return (sum(s * s for s in samples) / len(samples)) ** 0.5
 
 
-def hear(ended, switch, wait_seconds, open_microphone=_open_microphone, longest=30, shortest=8, pause=24):
+def hear(ended, switch, wait_seconds, open_microphone=_open_microphone, longest=30, shortest=8, pause=24, busy=None):
     """Waits until somebody speaks and returns the sound once they stop. Returns None
     if ended is set, or if nobody speaks for wait_seconds. shortest and pause count
-    twentieths of a second: how much speech there must be, and how much quiet ends it."""
+    twentieths of a second: how much speech there must be, and how much quiet ends it.
+    busy is an event that is set while somebody seems to be speaking."""
     arrived, rest = queue.Queue(), b""
     noise, before, speech = 100.0, deque(maxlen=10), []  # before keeps the start of the first word
     lately, loud_frames, quiet = deque(maxlen=6), 0, 0
@@ -141,6 +145,8 @@ def hear(ended, switch, wait_seconds, open_microphone=_open_microphone, longest=
                     lately.append(loud)
                     if sum(lately) >= 4:
                         speech, loud_frames, quiet = list(before), sum(lately), 0
+                        if busy:
+                            busy.set()
                     continue
                 speech.append(frame)
                 loud_frames, quiet = loud_frames + loud, 0 if loud else quiet + 1
@@ -148,6 +154,8 @@ def hear(ended, switch, wait_seconds, open_microphone=_open_microphone, longest=
                     if loud_frames >= shortest:
                         return b"".join(speech)
                     speech = []  # a cough or a click
+                    if busy:
+                        busy.clear()
                     before.clear()
                     lately.clear()
     return None
@@ -156,17 +164,37 @@ def hear(ended, switch, wait_seconds, open_microphone=_open_microphone, longest=
 def yes_or_no(text):
     """True, False or "stop" if that is all that was said. Anything else is None, because it may be
     a video or somebody else talking."""
+    said = _plain(text)
+    words = set(said.split())
+    if said in STOP:
+        return "stop"
+    if words & NO:
+        return False if words <= NO | NO_TOO else None
+    return True if words & YES and words <= YES | YES_TOO else None
+
+
+def _plain(text):
+    """The words alone, without a "please" or a word said twice. Empty if there is another script in between."""
+    if re.search(r"[^\W\da-z]", text.lower()):
+        return ""
     words = re.findall(r"[a-z']+", text.lower().replace("\u2019", "'"))
-    words = [w for i, w in enumerate(words) if w not in ("backflip", "please") and words[i - 1:i] != [w]]
-    said = " ".join(words)
-    if not re.search(r"[^\W\da-z]", text.lower()):  # no other script in between
-        if said in YES:
+    return " ".join(w for i, w in enumerate(words) if w not in ("backflip", "please") and words[i - 1:i] != [w])
+
+
+def yes_with(word):
+    """For steps that are hard to undo: "yes, delete it" counts, and a stray "yes" does not."""
+    def understand_words(text):
+        if re.fullmatch(rf"(yes|yeah|ok|okay|sure) {word}( it| them| this| that| all)?", _plain(text)):
             return True
-        if said in NO:
-            return False
-        if said in STOP:
-            return "stop"
-    return None
+        return False if yes_or_no(text) in (False, "stop") else None
+    return understand_words
+
+
+def run_or_not(text):
+    """For the card that shows what was heard."""
+    if _plain(text) in ("run", "run it", "yes run", "yes run it", "correct", "yes correct", "that's right", "yes that's right"):
+        return True
+    return False if yes_or_no(text) == "stop" else yes_or_no(text)
 
 
 def yes_no_or_change(text):
@@ -175,17 +203,19 @@ def yes_no_or_change(text):
     return text.strip() if answer is None and CHANGE.match(text) else answer
 
 
-def hear_answer(ended, settings, switch, count, understand_words=yes_or_no):
+def hear_answer(ended, settings, switch, count, understand_words=yes_or_no, busy=None):
     """Listens while a question is on the screen. Returns the answer, or None when ended is set."""
     settings = {**settings, "languages": ["en"]}  # a single word is too short to guess the language from
     for _ in range(8):  # somebody else's talk must not use up the free limit
-        sound = hear(ended, switch, 600, shortest=4, pause=14)
+        sound = hear(ended, switch, 600, shortest=4, pause=14, busy=busy)
         if sound is None:
             return None
         answer = understand_words(to_text(sound, settings, switch, count=count)[0])
         log.info("voice: an answer was understood: %s", answer is not None)  # never what was said
         if answer is not None:
             return answer
+        if busy:
+            busy.clear()
     return None
 
 

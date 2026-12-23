@@ -182,7 +182,8 @@ class Backflip:
         self.app.say(f"You said: {heard.words}")
         self.app.set_active("Check what I heard  ·  Ctrl+Alt+Q cancels")
         choice = self.app.show_heard(heard, self.config["voice"]["run_after_seconds"], self.switch,
-                                     unsure_seconds=15 if live else 60)
+                                     unsure_seconds=15 if live else 60,
+                                     listen=lambda ended, busy: self._hear_answer(ended, voice.run_or_not, busy))
         if choice != "run":
             return "OK, I won't run that." if choice == "cancel" else "Change the words, then press Enter."
         return self._work_on(heard.goal)
@@ -197,22 +198,45 @@ class Backflip:
     def find_file(self, name):
         return files.find(name, self.config["files"]["folders"])
 
+    def _hear_answer(self, ended, understand_words, busy=None, hint='say "yes" or "no"'):
+        """Listens for a short answer while a pop-up is open. Clicking always works too."""
+        from . import voice
+
+        def understand(text):
+            answer = understand_words(text)
+            if answer is None and text.strip() and not ended.is_set():  # shown, never written down
+                self.app.set_active(f'I heard "{text.strip()[:40]}". Please {hint}')
+            return answer
+
+        try:
+            return voice.hear_answer(ended, self.config["voice"], self.switch, self.usage.count, understand, busy)
+        except Stopped:
+            pass
+        except ProviderError as error:
+            self.app.say(f"I can't hear your answer, so please click. {error}")
+        except Exception:
+            self.log.exception("failed: hearing the answer")
+
+    def ask_carefully(self, question):
+        """Asks before a step that may be hard to undo. A plain "yes" could be somebody else or a
+        video, so the spoken answer also has to say what is being approved."""
+        from . import voice
+        first = question.split("\n")[0].lower()
+        word = "delete" if "recycle bin" in first or "delete" in first else "close" if "to close" in first else "do"
+        hint = f'say "yes, {word} it" or "no"'
+        answer = self.app.ask(f"{question}\n\nI'm listening: {hint}.",
+                              lambda ended: self._hear_answer(ended, voice.yes_with(word), hint=hint))
+        self.app.set_note(self.usage.text())
+        return answer is True
+
     def ask_aloud(self, question, change=False):
-        """Asks before sending in a chat. The owner can click, or just say it."""
+        """Asks before sending in a chat, and other small steps. A plain "yes" is enough."""
         from . import voice
 
         def listen(ended):
-            try:
-                return voice.hear_answer(ended, self.config["voice"], self.switch, self.usage.count,
-                                         voice.yes_no_or_change if change else voice.yes_or_no)
-            except Stopped:
-                pass
-            except ProviderError as error:
-                self.app.say(f"I can't hear your answer, so please click. {error}")
-            except Exception:
-                self.log.exception("failed: hearing the answer")
+            return self._hear_answer(ended, voice.yes_no_or_change if change else voice.yes_or_no)
 
-        hint = ('I\'m listening: say "yes", "send it" or "no".' if not change else
+        hint = ('I\'m listening: say "yes" or "no".' if not change else
                 'I\'m listening: say "yes", "send it", "no" or "stop". To change it, say "say that ..."')
         answer = self.app.ask(f"{question}\n\n{hint}", listen)
         self.app.set_note(self.usage.text())
@@ -294,7 +318,7 @@ class Backflip:
     def _work_on(self, goal, trial=None):
         """Does what the user asked. In a test run, the trial answers the questions instead of the user."""
         if not trial:
-            reply = self.lessons.answer(goal, self.app.ask)
+            reply = self.lessons.answer(goal, self.ask_aloud)
             if reply:
                 self.log.info("lessons: answered")
                 return f"Backflip: {reply}"
@@ -315,8 +339,7 @@ class Backflip:
             drawings.append(what)
             self.app.draw(*what)
 
-        asker = trial or self.app
-        hands = Hands(self.switch, self.blocklist, asker.ask, self._apps(), draw=draw,
+        hands = Hands(self.switch, self.blocklist, trial.ask if trial else self.ask_carefully, self._apps(), draw=draw,
                       move_banner=self.app.move_banner, ask_aloud=None if trial else self.ask_aloud)
         agent = Agent(hands, self.provider, trial.ask_text if trial else self.ask_text_aloud, show,
                       self.config["ai"]["max_steps"], self)
@@ -359,7 +382,7 @@ class Backflip:
     def _test_control(self):
         from . import practice
         from .actions import BadAction, Hands, Refused
-        hands = Hands(self.switch, self.blocklist, self.app.ask, self.config["apps"])
+        hands = Hands(self.switch, self.blocklist, self.ask_carefully, self.config["apps"])
         self.app.say("Hands off the mouse and keyboard for about 30 seconds, please.")
         try:
             practice.run(hands, self.app.say)
@@ -393,7 +416,7 @@ class Backflip:
         return "Groq works. It saw the blue test picture." if works else f"Groq gave an odd answer: {answer}"
 
     def _test_confirm(self):
-        answer = self.app.ask('Pretend I am about to delete "test.txt". Go ahead?')
+        answer = self.ask_carefully('Pretend I am about to delete "test.txt". Go ahead?')
         self.switch.check()
         self.app.say("You said yes. Nothing was deleted." if answer else "You said no, or did not answer.")
 

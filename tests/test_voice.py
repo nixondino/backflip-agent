@@ -357,7 +357,9 @@ def test_study_leaves_room_for_the_next_command(backflip, monkeypatch):
 @pytest.mark.parametrize("said,answer", [
     ("Yes.", True), ("Yes, yes!", True), ("Send it.", True), ("Yes, send it please.", True), ("No.", False),
     ("Don\u2019t send it", False), ("Stop.", "stop"), ("Yes I saw that film", None), ("Thank you.", None), ("", None),
-    ("yes \u0b9a\u0bb0\u0bbf", None), ("Send it to Ravi", None), ("Say that I'll come at six", None)])
+    ("yes \u0b9a\u0bb0\u0bbf", None), ("Send it to Ravi", None), ("Say that I'll come at six", None),
+    ("Okay, send it.", True), ("Yeah.", True), ("Ok, send the message", True), ("Anuppu", True), ("Not now", False),
+    ("You can", None), ("it", None), ("No, send it to him", None), ("Do not send the message", False)])
 def test_only_a_plain_yes_counts(said, answer):
     assert voice.yes_or_no(said) == answer
     if answer is not None:
@@ -468,3 +470,53 @@ def test_question_popup_listens(backflip, monkeypatch, how):
     assert pump(backflip, lambda: not thread.is_alive())
     assert result == ["at six" if how == "voice" else "at nine"]
     assert pump(backflip, lambda: app._confirm is None)
+
+
+@pytest.mark.parametrize("said,answer", [("Yes, delete it.", True), ("Yes delete", True), ("Yes, please delete them", True), ("Yes.", None),
+                                         ("Delete it.", None), ("Yes, close it", None), ("No.", False), ("Stop", False),
+                                         ("Don't delete it, yes", None), ("yes \u0b9a\u0bb0\u0bbf delete", None)])
+def test_risky_steps_need_more_than_yes(said, answer):
+    assert voice.yes_with("delete")(said) is answer
+
+
+@pytest.mark.parametrize("question,phrase", [
+    ("I want to move this to the Recycle Bin:\n\nDesktop/a", "yes, delete it"), ("I want to close:\n\n- Delete me", "yes, close it"),
+    ('In Shop, I want to click "Buy".', "yes, do it"), ('Pretend I am about to delete "test.txt". Go ahead?', "yes, delete it")])
+def test_each_risky_popup_says_what_to_say(backflip, monkeypatch, question, phrase):
+    said, result = ["Yes.", phrase], []
+
+    def hear(ended, switch, wait_seconds, **more):
+        return said.pop(0).encode() if said else ended.wait(5) and None
+
+    monkeypatch.setattr(voice, "hear", hear)
+    monkeypatch.setattr(voice, "to_text", lambda sound, settings, switch, count: (sound.decode(), "english"))
+    shown = []
+    monkeypatch.setattr(backflip.app, "set_active", shown.append)
+    real = backflip.app.ask
+    monkeypatch.setattr(backflip.app, "ask", lambda text, listen: shown.append(text) or real(text, listen))
+    thread = threading.Thread(target=lambda: result.append(backflip.ask_carefully(question)), daemon=True)
+    thread.start()
+    assert pump(backflip, lambda: not thread.is_alive())
+    assert result == [True] and all(phrase in text for text in shown) and len(shown) == 2
+
+
+@pytest.mark.parametrize("said,clear,runs", [("Yes.", False, True), ("Run it.", False, True), ("No.", True, False), ("blah", False, False)])
+def test_the_card_listens_too(backflip, monkeypatch, said, clear, runs):
+    said = [said]
+
+    def hear(ended, switch, wait_seconds, busy=None, **more):
+        if said:
+            busy.set()
+            time.sleep(1)  # longer than the card would wait
+            return said.pop(0).encode()
+        ended.wait(5)
+
+    monkeypatch.setattr(voice, "hear", hear)
+    monkeypatch.setattr(voice, "to_text", lambda sound, settings, switch, count: (sound.decode(), "english"))
+    result = []
+    heard = voice.Heard("open notepad", "open notepad", clear)
+    thread = threading.Thread(target=lambda: result.append(backflip.app.show_heard(
+        heard, 0.6, StopSwitch(), 0.6, lambda ended, busy: backflip._hear_answer(ended, voice.run_or_not, busy))), daemon=True)
+    thread.start()
+    assert pump(backflip, lambda: not thread.is_alive())
+    assert result == ["run" if runs else "cancel"]

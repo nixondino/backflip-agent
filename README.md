@@ -45,7 +45,12 @@ Say or type who it is and what the chat is about, for example: "Reply to Asha fo
 - It works in the chat app itself, such as WhatsApp for Windows, not in a chat inside the browser.
 - Each new message uses about one AI request. Waiting uses none. The picture of the chat goes to Google, or to Groq as the backup.
 
-When Backflip asks before sending in any chat, you can click, or say "yes", "send it" or "no" in English. While Backflip answers for you, you can also say "say that I'm late" to change the reply, or "stop". The microphone is on while that question is open, and what it hears goes to Groq. It can't tell whose voice it is, so a "yes" from somebody else or from a video could also send the message. Deleting, closing apps and everything else still needs a click.
+When Backflip asks before sending in any chat, you can click, or say "yes", "send it" or "no" in English. While Backflip answers for you, you can also say "say that I'm late" to change the reply, or "stop". The microphone is on while that question is open, and what it hears goes to Groq. It can't tell whose voice it is, so a "yes" from somebody else or from a video could also send the message.
+
+Every other question listens too:
+
+- Deleting, closing apps and other steps that may be hard to undo need a fuller answer, such as "yes, delete it", "yes, close it" or "yes, do it". The pop-up tells you what to say. A plain "yes" is not enough, so a stray word does not delete anything.
+- For small steps, such as opening a website, "yes" or "no" is enough. The same goes for the card that shows what it heard.
 
 ### Answering its questions
 

@@ -221,7 +221,7 @@ class Commands:
 
     def _open_website(self, action, _):
         address, ask = web_address(action["url"], self.hands.goal, self.blocked)
-        if ask and not self.hands.ask(f"I want to open this web address:\n\n{address[:300]}\n\nGo ahead?"):
+        if ask and not (self.hands.ask_aloud or self.hands.ask)(f"I want to open this web address:\n\n{address[:300]}\n\nGo ahead?"):
             self.hands.switch.check()
             raise self.hands.Declined("You said no")
         self.hands.switch.check()

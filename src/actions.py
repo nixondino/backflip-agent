@@ -204,7 +204,7 @@ class Hands:
     def __init__(self, switch, blocklist, ask, apps, system=windows, eyes=controls,
                  draw=lambda rect, shape, text: None, move_banner=lambda: None, ask_aloud=None):
         self.switch, self.blocklist, self.ask = switch, blocklist, ask
-        self.ask_aloud = ask_aloud  # like ask, but the owner can also say the answer
+        self.ask_aloud = ask_aloud  # like ask, but a plain spoken yes is enough
         self.apps = {name.lower(): path for name, path in apps.items()}
         self.system, self.eyes, self.draw, self.move_banner = system, eyes, draw, move_banner
         self.goal, self.doubted = "", set()  # what the owner asked for, and chats that did not match it
@@ -432,7 +432,7 @@ class Hands:
         window = self._same_window(seen)
         chat, right = self.check_chat(window)
         if not right and not self.confirm(f"I want to attach a file here.\n\n{chat}\n\nFile: {path}\n\nGo ahead?",
-                                           window):
+                                           window, aloud=True):
             raise Declined("You said no")
         self.paste_file(path, seen.window)
         self.attached.append(str(path))
@@ -593,7 +593,7 @@ class Hands:
 
     def confirm(self, question, window, aloud=False):
         """Shows the popup, then goes back to the window. Returns True for Yes.
-        aloud means that a spoken yes counts too. That is only for sending in a chat."""
+        aloud means that a plain spoken yes is enough. The other questions want more words."""
         answer = (aloud and self.ask_aloud or self.ask)(question)
         log.info("asked first: %s", "yes" if answer else "no")
         self.switch.check()

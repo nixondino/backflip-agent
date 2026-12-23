@@ -228,7 +228,7 @@ def _clear_message_box(hands, window):
     old = _left_over(_message_box(hands, window))
     if old:
         if not hands.confirm(f"The message box in this chat already has text in it:\n\n\"{old[:300]}\"\n\n"
-                             "Can I replace it with the new message?", window):
+                             "Can I replace it with the new message?", window, aloud=True):
             raise hands.Declined("You said no")
         pyautogui.hotkey("ctrl", "a")
         pyautogui.press("backspace")

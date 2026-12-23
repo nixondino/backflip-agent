@@ -15,6 +15,7 @@ class Hands:
     Refused, Declined = Refused, Declined
 
     def __init__(self, goal="", answer=True):
+        self.ask_aloud = None
         self.goal, self.answer, self.switch, self.asked, self.opened = goal, answer, StopSwitch(), [], []
 
     def ask(self, question):

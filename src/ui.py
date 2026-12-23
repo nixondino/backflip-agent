@@ -142,12 +142,13 @@ class App:
     def draw(self, rect, shape, text):
         self.run_on_ui(overlay.draw, self.root, rect, shape, text, FONT)
 
-    def show_heard(self, heard, seconds, switch, unsure_seconds=60):
+    def show_heard(self, heard, seconds, switch, unsure_seconds=60, listen=None):
         """Shows what was heard. Returns "run", "cancel" or "edit".
 
         When it was clear, no answer means "run". When it was not, it means "cancel".
+        listen(ended, busy) can give True for run or False for cancel. The time stands still while busy is set.
         """
-        answer, answered = ["run" if heard.clear else "cancel"], threading.Event()
+        answer, answered, busy = ["run" if heard.clear else "cancel"], threading.Event(), threading.Event()
         text = heard.command
 
         def choose(choice):
@@ -161,17 +162,29 @@ class App:
 
         title = f"I'll do this in {seconds} seconds" if heard.clear else "I'm not sure I understood. Is this right?"
         shown = text if heard.words == text else f"{text}\n\nYou said: {heard.words}"
+        if listen:
+            shown += "\n\nI'm listening: say \"yes\" or \"no\"."
         buttons = [("Cancel", lambda: choose("cancel")), ("Edit", lambda: choose("edit")),
                    ("Run", lambda: choose("run"))]
         self.run_on_ui(self.card.show, title, shown, buttons)
         if not heard.clear:
             seconds = unsure_seconds
+
+        def hear():
+            value = listen(answered, busy)
+            busy.clear()
+            if value is not None and not answered.is_set():
+                choose("run" if value else "cancel")
+
+        if listen:
+            threading.Thread(target=hear, daemon=True).start()
         try:
-            for _ in range(int(seconds * 10)):
+            left, longest = int(seconds * 10), int(seconds * 10) + 200
+            while left > 0 and longest > 0 and not answered.is_set():
                 switch.sleep(0.1)
-                if answered.is_set():
-                    break
+                left, longest = left - (not busy.is_set()), longest - 1
         finally:
+            answered.set()  # also ends the listening
             self.run_on_ui(self.card.close)
         return answer[0]
 

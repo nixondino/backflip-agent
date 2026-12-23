@@ -334,6 +334,11 @@ class Agent:
             else:
                 note = self.hands.perform(action, state["seen"])
                 step += f" {note}" if note else ""
+                if kind == "send_message" and note and "left the box" in note:
+                    if is_simple(state["goal"]):
+                        who = "your own chat" if means_own_chat(action["name"]) else action["name"].strip()
+                        return {"reply": f"I sent the message to {who}."}
+                    step += " It is sent. If nothing else is left to do, use done now."
         except Declined:
             return {"reply": "You said no, so I stopped there."}
         except CannotDo as reason:
