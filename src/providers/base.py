@@ -1,8 +1,11 @@
 """What every AI provider has to offer, and the web request they share."""
 import json
+import logging
 import time
 import urllib.error
 import urllib.request
+
+log = logging.getLogger("backflip")
 
 
 class ProviderError(Exception):
@@ -25,13 +28,13 @@ class Provider:
         raise NotImplementedError
 
 
-def post(url, body, headers):
+def post(url, body, headers, timeout=20):
     """Sends JSON. Returns (status, answer, answer headers)."""
     request = urllib.request.Request(
         url, json.dumps(body).encode(),
         {"Content-Type": "application/json", "User-Agent": "backflip-agent", **headers})
     try:
-        with urllib.request.urlopen(request, timeout=60) as response:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
             return response.status, json.load(response), response.headers
     except urllib.error.HTTPError as error:
         try:
@@ -43,15 +46,17 @@ def post(url, body, headers):
 
 
 def post_patiently(send, switch):
-    """Sends again once, after 2 seconds, if the connection or the server failed."""
-    for last_try in (False, True):
+    """Sends again, after 2 seconds, if the connection or the server failed. An answer normally takes
+    a few seconds, but now and then a request hangs, and then a new one is much faster than waiting."""
+    for tries_left in (2, 1, 0):
         try:
             result = switch.wait_for(send)
-            if result[0] < 500 or last_try:
+            if result[0] < 500 or tries_left < 2:
                 return result
         except Unavailable:
-            if last_try:
+            if not tries_left:
                 raise
+            log.info("the AI did not answer, so I ask again")
         switch.sleep(2)
 
 

@@ -265,7 +265,7 @@ def _upload(url, fields, wav, key):
     request = urllib.request.Request(url, body, {
         "Content-Type": kind, "Authorization": f"Bearer {key}", "User-Agent": "backflip-agent"})
     try:
-        with urllib.request.urlopen(request, timeout=60) as response:
+        with urllib.request.urlopen(request, timeout=20) as response:
             return response.status, json.load(response), response.headers
     except urllib.error.HTTPError as error:
         try:

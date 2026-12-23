@@ -11,7 +11,7 @@ from PIL import Image
 
 pytest.importorskip("pyautogui", exc_type=Exception)
 from src.actions import CannotDo, Declined, Observation, Refused
-from src.agent import CHECK, SCHEMA, Agent
+from src.agent import CHECK, SCHEMA, Agent, message_missing
 from src.config import load_config
 from src.controls import Control
 from src.providers import ProviderError, base, gemini, groq, make_provider
@@ -228,6 +228,44 @@ def test_direct_commands_use_the_file_that_was_found(tmp_path):
     tools.command = lambda hands, action, path: got.append(path) or "Checked: I moved a.txt."
     run_with(tools, FakeAI(step("find_file", name="a"), step("move", file_id=1, place="desktop", finishes=True)))
     assert got == [tmp_path / "a.txt"]
+
+
+OWN = "\n(The owner's own words: \u0b8e\u0ba9\u0bcd chat-\u0b95\u0bcd\u0b95\u0bc1 message \u0b85\u0ba9\u0bc1\u0baa\u0bcd\u0baa\u0bc1)"
+
+
+@pytest.mark.parametrize("goal,who,missing", [
+    ("Send a message to my own chat", "my own chat", True), ("send a message to my own chat" + OWN, "my own chat", True),
+    ("Open WhatsApp and send Asha a message.", "Asha", True), ("message Asha K", "Asha K", True),
+    ("send hi to my own chat", "my own chat", False), ("tell Asha I am late", "Asha", False),
+    ("Send a message to my own chat\nbuy milk", "my own chat", False), ("wish Asha happy birthday", "Asha", False)])
+def test_notices_when_the_message_is_missing(goal, who, missing):
+    assert message_missing(goal, who) is missing
+
+
+@pytest.mark.parametrize("first", [{"text": "hi"}, {}])
+def test_asks_what_to_write_instead_of_making_it_up(first):
+    asked, hands = [], FakeHands()
+    ai = FakeAI(step("send_message", name="my own chat", **first), step("send_message", name="my own chat", text="buy milk"), DONE)
+    Agent(hands, ai, lambda q: asked.append(q) or "buy milk", lambda s: None).run("send a message to my own chat")
+    assert asked == ["What should I write in your own chat?"] and hands.done == ["send_message"]
+    assert "The owner answered: buy milk" in ai.prompts[1]
+
+
+def test_a_request_that_hangs_is_sent_again(monkeypatch):
+    switch, tries = StopSwitch(), []
+    monkeypatch.setattr(switch, "sleep", lambda seconds: None)
+
+    def send():
+        tries.append(1)
+        if len(tries) < 3:
+            raise base.Unavailable("no answer")
+        return 200, {}, {}
+
+    assert base.post_patiently(send, switch)[0] == 200
+    with pytest.raises(base.Unavailable):
+        base.post_patiently(lambda: (_ for _ in ()).throw(base.Unavailable("down")), switch)
+    codes = [503, 503, 200]
+    assert base.post_patiently(lambda: (codes.pop(0), {}, {}), switch)[0] == 503 and len(codes) == 1
 
 
 def test_answering_for_the_owner_ends_the_task():

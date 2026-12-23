@@ -12,6 +12,7 @@ from langgraph.graph import END, START, StateGraph
 from . import commands, screen
 from .actions import BROWSERS, BadAction, CannotDo, Declined, Observation, Refused, validate
 from .providers.base import ProviderError
+from .safety import means_own_chat
 
 log = logging.getLogger("backflip")
 
@@ -66,6 +67,7 @@ How to work:
 - The owner may speak Tamil, English or a mix. Always write reason, question, summary and labels in English. Type text into apps in English too, unless the owner asks for Tamil or gives the exact words to type.
 - To send a chat message, use send_message with both name and text. It opens the chat app, finds the chat,
   types, asks the owner, sends, and checks that it was sent. Do not click or search for the chat yourself.
+  If the owner did not say what to write, use ask_user. Never make up a message.
 - When the owner wants you to answer a person's messages as they come in, or to keep a chat going for them, use
   reply_for_me with the name. It stays in the chat, reads each new message, asks the owner before each reply, and ends this task.
 - To only open a chat, use open_chat, which also opens the app. For the owner's own chat, the name is "my own chat".
@@ -163,6 +165,18 @@ def is_simple(goal):
     return not re.search(r"\b(and|then|after|also|tell|what|which|when|who|how)\b|[,;?]", goal.split("\n(The owner's own words")[0], re.IGNORECASE)
 
 
+# What is left of "send a message to my own chat on WhatsApp" without these is nothing, so the message is missing.
+NO_MESSAGE = set("""a an and the my own self myself me to in on for of with via using through please can could you i want need
+    would like now new quick short send write type text message messages msg chat chats open go app whatsapp telegram
+    discord signal messenger teams slack him her them someone something backflip hey""".split())
+
+
+def message_missing(goal, who):
+    """True if the owner said who to write to, but not what."""
+    said = re.sub(r"\n\(The owner's own words:.*?\)(?=\n|$)", "", goal, flags=re.DOTALL)
+    return not set(re.findall(r"\w+", said.lower())) - NO_MESSAGE - set(re.findall(r"\w+", who.lower()))
+
+
 def picture_optional(seen, state):
     """True when names alone are probably enough to choose the next step."""
     if not seen or not state["steps"] or state["unchanged"] or state["failures"]:
@@ -198,7 +212,7 @@ class Agent:
 
     def run(self, goal):
         """Works on the goal and returns what to tell the user."""
-        self.hands.goal = goal
+        self.hands.goal, self.asked_message = goal, False
         self.notes = self.tools.recall(goal) if self.tools else []
         self.lessons = self.tools.taught(goal) if self.tools else []
         state = self.graph.invoke({"goal": goal, "steps": [], "failures": 0, "unchanged": 0, "tried": []},
@@ -250,6 +264,7 @@ class Agent:
                 action = self.provider.decide(self.system, prompt + complaint,
                                               seen.image if seen else None, schema, self.hands.switch,
                                               picture_optional=optional)
+                action = self._ask_for_message(action)
                 validate(action, seen or Observation(None), self.hands.apps)
                 if state["tried"].count(_essence(action)) >= 2:
                     raise Repeated("That was tried twice and changed nothing, so choose something else")
@@ -333,6 +348,17 @@ class Agent:
         tried = [*state["tried"], _essence(action)] if kind in CHANGES_SCREEN else state["tried"]
         return {"steps": [*state["steps"], step], "failures": 0, "tried": tried}
 
+
+    def _ask_for_message(self, action):
+        """The model likes to make up a message, such as "hi", when the owner did not say what to send."""
+        who = str(action.get("name") or "") if isinstance(action, dict) else ""
+        if (not who or action.get("action") != "send_message" or self.asked_message
+                or not message_missing(self.hands.goal, who)):
+            return action
+        self.asked_message = True
+        log.info("agent: the owner did not say what to send, so ask")
+        return {"action": "ask_user", "reason": "I need to know what to write", "risk": "low",
+                "question": "What should I write in your own chat?" if means_own_chat(who) else f"What should I write to {who[:60]}?"}
 
     def _file(self, action):
         if not 1 <= action["file_id"] <= len(self.files):

@@ -3,6 +3,7 @@ import json
 import logging
 import os
 import re
+from functools import partial
 
 from .providers import ProviderError
 from .providers.base import post, post_patiently
@@ -18,7 +19,7 @@ SCHEMA = {"type": "object", "properties": {"answer": {"type": "string"}}, "requi
 
 
 class Researcher:
-    def __init__(self, settings, provider, memory, count=lambda *said, **more: None, post=post):
+    def __init__(self, settings, provider, memory, count=lambda *said, **more: None, post=partial(post, timeout=60)):  # a search takes longer
         self.settings, self.provider, self.memory = settings, provider, memory
         self.count, self._post = count, post
 
