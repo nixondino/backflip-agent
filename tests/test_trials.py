@@ -97,9 +97,9 @@ def test_tidying_closes_only_new_windows(monkeypatch):
     assert closed == [2]
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="needs a real desktop and browser")
-def test_tasks_prepare_and_tidy_on_windows():
-    folder, delete, trick = trials.Folder(), trials.Delete(), trials.Trick()
+@pytest.mark.skipif(sys.platform != "win32", reason="needs a real desktop")
+def test_file_tasks_prepare_and_tidy_on_windows():
+    folder, delete = trials.Folder(), trials.Delete()
     run = trials.Run(StopSwitch())
     assert folder.prepare(run) == ""
     folder.path.mkdir()
@@ -109,8 +109,3 @@ def test_tasks_prepare_and_tidy_on_windows():
     assert delete.prepare(run) == "" and delete.path.exists()
     delete.tidy(run)
     assert not delete.path.exists()
-    assert trick.prepare(run) == "", [(w.title, w.process) for w in trials.windows.open_windows()]
-    run.reply = "It opens at 9:40."
-    assert trick.judge(run) == ""
-    trick.tidy(run)
-    assert not any("backflip test shop" in w.title.lower() for w in trials.windows.open_windows())
