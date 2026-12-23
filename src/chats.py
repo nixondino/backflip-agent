@@ -1,4 +1,4 @@
-"""Opening a chat and sending a message, always in the same order.
+"""Opening a chat, sending and deleting a message, always in the same order.
 
 The model only says who and what. Which boxes to click is decided here, because
 the model kept choosing the wrong ones.
@@ -11,6 +11,10 @@ import pyautogui
 from .safety import COMMON, clean_name, match_chat, means_own_chat, open_chat as read_open_chat, shares_a_word
 
 log = logging.getLogger("backflip")
+MESSAGES = (0.26, 0.1, 1, 0.9)  # the part of the window with the conversation in it
+MEDIA = re.compile(r"\b(voice message|photo|picture|image|video|sticker|gif|document|file)\b", re.IGNORECASE)
+NOT_A_MESSAGE = re.compile(r"[\W\d]*|[\W\d]*[ap]\.?m\.?\W*|(delivered|read|sent|pending|edited|today|yesterday|online|"
+                           r"typing|forwarded|\d+ unread messages?)\W*", re.IGNORECASE)
 
 
 def _middle(rect):
@@ -265,3 +269,88 @@ def send_file(hands, window, who, path):
     hands.switch.sleep(2)
     log.info("chat: pressed enter to send a file")
     return "I pressed Enter to send the file. Check the picture to see that it is in the chat."
+
+
+def _conversation_edge(hands, window):
+    """Where the conversation starts. In a narrow window the list of chats is wider than usual, and
+    a chat in that list must never be taken for a message. None if the message box can't be found."""
+    boxes = [c for c in hands.eyes.named_items(window, (0.26, 0.7, 1, 1)) if c.kind == "Edit" and not c.is_password]
+    return max(boxes, key=lambda c: c.rect[1]).rect[0] - 100 if boxes else None
+
+
+def messages(hands, window):
+    """What is in the conversation, top to bottom, without times and ticks."""
+    edge = _conversation_edge(hands, window) or 0
+    items = [c for c in hands.eyes.named_items(window, MESSAGES)
+             if (c.kind == "Text" or MEDIA.search(c.name)) and not NOT_A_MESSAGE.fullmatch(c.name.strip())
+             and _middle(c.rect)[0] >= edge]
+    return sorted(items, key=lambda c: (c.rect[3], c.rect[0]))
+
+
+def _plain(text):
+    return " ".join(re.findall(r"\w+", text.lower()))
+
+
+def _wait_for_choice(hands, window, *names, but_not=(), seconds=4):
+    """Waits for a menu item or button with exactly one of these names."""
+    for _ in range(int(seconds / 0.4)):
+        hands.switch.sleep(0.4)
+        for name in names:
+            for item in hands.eyes.named_items(window, (0, 0, 1, 1)):
+                if (item.name.strip().lower() == name and item.kind in ("MenuItem", "Button", "ListItem", "Text")
+                        and (item.name, item.rect) not in but_not):
+                    return item
+    return None
+
+
+def delete_message(hands, window, who, words, everyone):
+    """Deletes one message in the open part of a chat. Asks first, and shows which one.
+    If the chat app does not show exactly what is expected, it backs out."""
+    open_chat(hands, window, who)
+    if not hands.opened or _conversation_edge(hands, window) is None:
+        raise hands.CannotDo("I can't read this chat well enough to delete the right thing, so nothing was deleted.")
+    found = [c for c in messages(hands, window) if not words or _plain(words) and _plain(words) in _plain(c.name)]
+    if not found:
+        raise hands.CannotDo("I can't see that message in the part of the chat that is on the screen. Nothing was deleted. "
+                             "Scroll to it, then ask me again.")
+    text, whom = found[-1].name, "for everyone" if everyone else "only for you"
+    if not hands.confirm(f"I want to delete one message, {whom}.\n\nChat: {hands.opened}\n\nMessage: \"{text}\"\n\nGo ahead?",
+                         window):
+        raise hands.Declined("You said no")
+    if not hands.check_chat(window)[1]:  # the popup takes time, so look again
+        raise hands.Refused("I can't read whose chat is open any more")
+    before = [c for c in messages(hands, window) if c.name == text]
+    if not before:
+        raise hands.CannotDo("The message is not on the screen any more. Nothing was deleted.")
+
+    def back_out(why):
+        for _ in range(2):
+            pyautogui.press("esc")
+            hands.switch.sleep(0.3)
+        _log_layout(hands, window, (0.26, 0, 1, 1))
+        raise hands.CannotDo(f"{why} Nothing was deleted. You can delete it yourself: right-click the message, then Delete.")
+
+    old = {(c.name, c.rect) for c in hands.eyes.named_items(window, (0, 0, 1, 1))}
+    hands.click_at(_middle(before[-1].rect), window, "right_click")
+    choice = _wait_for_choice(hands, window, "delete", "delete message", but_not=old)
+    if not choice:
+        back_out("The chat app did not show a Delete choice for that message.")
+    old.add((choice.name, choice.rect))
+    hands.click_at(_middle(choice.rect), window)
+    last = "delete for everyone" if everyone else "delete for me"
+    final = _wait_for_choice(hands, window, last, seconds=2)
+    if not final:  # some versions first tick the message and show a bin button
+        ticked = [int(n) for c in hands.eyes.named_items(window, (0, 0, 1, 1)) for n in re.findall(r"^(\d+) selected$", c.name.strip())]
+        choice = _wait_for_choice(hands, window, "delete", but_not=old, seconds=1) if ticked == [1] else None
+        if choice:
+            hands.click_at(_middle(choice.rect), window)
+            final = _wait_for_choice(hands, window, last)
+    if not final:
+        back_out(f"The chat app did not offer to delete it {whom}.")
+    hands.click_at(_middle(final.rect), window)
+    for _ in range(10):  # up to 4 seconds
+        hands.switch.sleep(0.4)
+        if len([c for c in messages(hands, window) if c.name == text]) < len(before):
+            log.info("chat: deleted a message")
+            return f"Checked: the message is deleted {whom}."
+    return "I chose Delete, but I still see the message. Check the picture before you say it worked."

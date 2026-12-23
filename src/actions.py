@@ -22,6 +22,9 @@ GRAB_PIXELS = 40
 CLICKS = ("click", "double_click", "right_click")
 BROWSERS = ("chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe")
 CHAT_APPS = ("whatsapp", "telegram", "discord", "signal", "messenger", "teams", "slack")  # the first is the usual one
+MOST_CHAT_CLICKS = 3  # after that the model is only guessing, and a wrong click in a chat can do harm
+SEND_IT = re.compile(r"\b(press|hit) enter\b|\bsend (it|this|that)\b", re.IGNORECASE)
+EVERYONE = re.compile(r"\b(every ?one|every ?body|both|for all|unsend)\b", re.IGNORECASE)
 SHAPES = ("circle", "box", "arrow")
 AGAIN = re.compile(r"\b(twice|again|times|two|three|four|five|\d+ ?x)\b", re.IGNORECASE)  # the owner wants it more than once
 
@@ -123,7 +126,7 @@ def validate(action, seen, apps):
              "That app is not on the allowed list")
     elif kind == "close_app":
         need(isinstance(action.get("name"), str) and len(action["name"].strip()) > 1, "name is missing")
-    elif kind in ("open_chat", "send_message", "reply_for_me"):
+    elif kind in ("open_chat", "send_message", "reply_for_me", "delete_message"):
         need(isinstance(action.get("name"), str) and action["name"].strip(), "name is missing: who is the chat with?")
         need(len(action["name"]) <= 60, "name is too long")
         need(action["name"].strip().lower() not in CHAT_APPS, "name must be who the chat is with, not the app")
@@ -209,6 +212,7 @@ class Hands:
         self.system, self.eyes, self.draw, self.move_banner = system, eyes, draw, move_banner
         self.goal, self.doubted = "", set()  # what the owner asked for, and chats that did not match it
         self.opened = ""  # the chat that open_chat found for the owner
+        self.chat_clicks = 0
         self.draft, self.attached = "", []  # what the agent has put in a chat but not sent
         self.sent, self.sent_to = [], []  # messages that left the box, and (who, what) of finished sends
         self._keyboard, self._mouse = keyboard.Controller(), mouse.Controller()
@@ -223,9 +227,9 @@ class Hands:
         """Stops here if another window came to the front, or this one moved."""
         return self._same_window(Observation(window))
 
-    def click_at(self, point, window):
+    def click_at(self, point, window, kind="click"):
         self._same_window(Observation(window))
-        self._click("click", point, window)
+        self._click(kind, point, window)
 
     def type_into(self, text, window):
         self._type_letters(text, Observation(window), False)
@@ -267,6 +271,17 @@ class Hands:
             self.doubted.add("by hand")
             raise Refused("To send a message, use send_message with name and text. Only type here yourself if the "
                           "owner wants the text written but not sent")
+        if (in_chat and kind == "press_keys" and sends(action) and not self.draft and not self.attached
+                and not SEND_IT.search(self.goal) and not _is_search(self.eyes.focused_box())):
+            raise Refused("You have written nothing here, so enter could send old text from the box. To send a message, "
+                          "use send_message with name and text")
+        if in_chat and kind == "right_click":
+            raise Refused("Right-clicking in a chat app can select or delete chats. To delete one message, use delete_message")
+        if in_chat and kind in CLICKS:
+            self.chat_clicks += 1
+            if self.chat_clicks > MOST_CHAT_CLICKS:
+                raise CannotDo("I couldn't find how to do that in this chat, so I stopped before clicking on anything "
+                               "else. I can open chats, send messages and files, delete one message, and answer somebody for you.")
         target = seen.control(action.get("control_id")) if in_chat and kind in CLICKS else None
         if target and re.search(r"\battach\b", target.name, re.IGNORECASE) and "attach" not in self.doubted:
             self.doubted.add("attach")
@@ -288,8 +303,11 @@ class Hands:
         if kind == "close_app":
             return self._close(action["name"].strip().lower())
 
-        if kind in ("open_chat", "send_message"):
+        if kind in ("open_chat", "send_message", "delete_message"):
             window = self.chat_app()
+            if kind == "delete_message":
+                return chats.delete_message(self, window, action["name"].strip(), str(action.get("text") or "").strip(),
+                                            bool(EVERYONE.search(self.goal)))
             if kind == "open_chat":
                 return chats.open_chat(self, window, action["name"].strip())
             note = chats.send_message(self, window, action["name"].strip(), action["text"].strip())

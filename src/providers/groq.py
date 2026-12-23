@@ -35,7 +35,7 @@ class Groq(Provider):
         self.models, self.count, self._post = list(models), count, post
         self._used_up = UsedUp()
 
-    def decide(self, system, text, image, schema, switch, picture_optional=False):
+    def decide(self, system, text, image, schema, switch, picture_optional=False, hard=False):
         content = [{"type": "text", "text": text}]
         if image and not picture_optional:
             data = io.BytesIO()

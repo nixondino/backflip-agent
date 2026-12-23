@@ -331,3 +331,90 @@ def test_a_button_named_in_the_reason_is_the_right_one(use):
     hands._meant({"reason": "The file is selected, so I will click the 'Open' button to attach it."}, opening)
     with pytest.raises(Refused):
         hands._meant({"reason": "Click on Asha in the list"}, Control(3, "Button", "Voice call", (0, 0, 9, 9)))
+
+
+class DeleteApp(FakeApp):
+    """Shows messages, and the menus that lead to deleting one."""
+
+    def __init__(self, *people, menu=("Reply", "Delete"), last=("Delete for everyone", "Delete for me", "Cancel"), ticks=0, **more):
+        super().__init__(*people, **more)
+        self.talk, self.menu, self.last, self.ticks = ["Hi", "see you at the party", "bye"], menu, last, ticks
+        self.stage, self.target, self.chosen = "", None, []
+
+    def named_items(self, window, area):
+        found = super().named_items(window, area)
+        if area[0] >= 0.5:
+            return found
+        for i, text in enumerate(self.talk):
+            found.append(Control(0, "Text", text, (400, 200 + 40 * i, 600, 220 + 40 * i)))
+        found.append(Control(0, "Text", "Ravi: a chat in a wide list", (180, 300, 380, 320))) if self.wide else None
+        names = {"": (), "menu": self.menu, "ticked": (f"{self.ticks} selected", "Delete"), "last": self.last}[self.stage]
+        return found + [Control(0, "Button", n, (650, self.top() + 40 * i, 750, self.top() + 30 + 40 * i)) for i, n in enumerate(names)]
+
+    wide = False
+
+    def top(self):
+        return 500 if self.stage == "ticked" else 300
+
+    def click(self, kind, point, window, approved=False):
+        if kind == "right_click":
+            self.stage, self.target = "menu", (point[1] - 200) // 40
+            assert 400 <= point[0] <= 600
+            return
+        if self.stage and 650 <= point[0] <= 750:
+            names = {"menu": self.menu, "ticked": ("", "Delete"), "last": self.last}[self.stage]
+            name = names[(point[1] - self.top()) // 40]
+            self.chosen.append(name)
+            if self.stage == "last" and name.startswith("Delete for"):
+                self.talk.pop(self.target)
+                self.stage = ""
+            elif name == "Delete":
+                self.stage = "ticked" if self.ticks and self.stage == "menu" else "last"
+            return
+        super().click(kind, point, window, approved)
+
+    def press(self, *keys):
+        super().press(*keys)
+        if keys == ("esc",):
+            self.stage = ""
+
+
+@pytest.mark.parametrize("goal,text,left,chosen", [
+    ("delete my last message to Asha", None, ["Hi", "see you at the party"], "Delete for me"),
+    ("delete the party message in Asha's chat for everyone", "the party", ["Hi", "bye"], "Delete for everyone")])
+@pytest.mark.parametrize("ticks", [0, 1])
+def test_deletes_exactly_one_message(use, monkeypatch, goal, text, left, chosen, ticks):
+    app = DeleteApp("Asha", "Ravi", ticks=ticks)
+    app.wide = True
+    monkeypatch.setitem(globals(), "BOX", (520, 740, 900, 780))
+    hands = use(app, goal)
+    assert "is deleted" in hands.do(action="delete_message", name="Asha", text=text)
+    assert app.talk == left and app.chosen[-1] == chosen and app.opened == "Asha"
+    assert len(hands.asked) == 1 and "delete one message" in hands.asked[0].split("\n")[0]
+    assert (text or "bye") in hands.asked[0] and "Asha" in hands.asked[0]
+
+
+@pytest.mark.parametrize("more,text,answer", [
+    ({"menu": ("Reply", "Delete chat")}, None, True), ({"last": ("Delete chat", "Cancel")}, None, True), ({"ticks": 2}, None, True),
+    ({"last": ("Delete for me",)}, None, True), ({}, "no such words", True), ({}, None, False)])
+def test_backs_out_when_deleting_looks_different(use, more, text, answer):
+    app = DeleteApp("Asha", **more)
+    hands = use(app, "delete the last message in Asha's chat for everyone", answer=answer)
+    with pytest.raises(Refused):
+        hands.do(action="delete_message", name="Asha", text=text)
+    assert len(app.talk) == 3 and app.stage == "" and not any("chat" in c for c in app.chosen)
+
+
+def test_no_guessing_around_in_a_chat(use):
+    hands = use(FakeApp("Asha"), "mute Asha")
+    seen = Observation(WINDOW)
+    with pytest.raises(Refused, match="Right-clicking"):
+        hands.guide({"action": "right_click", "x": 100, "y": 300}, seen)
+    with pytest.raises(Refused, match="old text"):
+        hands.guide({"action": "press_keys", "keys": "enter"}, seen)
+    for _ in range(3):
+        hands.guide({"action": "click", "x": 100, "y": 300}, seen)
+    with pytest.raises(CannotDo, match="stopped before clicking"):
+        hands.guide({"action": "click", "x": 100, "y": 300}, seen)
+    hands.goal = "press enter"
+    hands.guide({"action": "press_keys", "keys": "enter"}, seen)

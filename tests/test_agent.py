@@ -64,7 +64,7 @@ class FakeAI:
         self.verdicts, self.checks, self.schemas = list(verdicts), [], []
         self.answers, self.prompts, self.images, self.optional = list(answers), [], [], []
 
-    def decide(self, system, text, image, schema, switch, picture_optional=False):
+    def decide(self, system, text, image, schema, switch, picture_optional=False, hard=False):
         if schema is CHECK:
             self.checks.append(text)
             verdict = self.verdicts.pop(0) if self.verdicts else True
@@ -249,6 +249,28 @@ def test_asks_what_to_write_instead_of_making_it_up(first):
     Agent(hands, ai, lambda q: asked.append(q) or "buy milk", lambda s: None).run("send a message to my own chat")
     assert asked == ["What should I write in your own chat?"] and hands.done == ["send_message"]
     assert "The owner answered: buy milk" in ai.prompts[1]
+
+
+def test_thinks_longer_and_uses_the_smart_model_only_when_stuck(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    asked = []
+
+    def post(url, body, headers):
+        asked.append((url.split("/")[-1].split(":")[0], body["generationConfig"]["thinkingConfig"]["thinkingLevel"]))
+        return 200, {"candidates": [{"content": {"parts": [{"text": "{}"}]}}]}, {}
+
+    ai = gemini.Gemini([PRO], post=post, smart="smart", thinking="medium")
+    ai.decide("s", "t", None, {}, StopSwitch())
+    ai.decide("s", "t", None, {}, StopSwitch(), hard=True)
+    ai.listen("s", b"", {}, StopSwitch())
+    assert asked == [(PRO, "medium"), ("smart", "medium"), (PRO, "minimal")]
+
+    hard = []
+    fake = FakeAI(CLICK, CLICK, DONE)
+    real = fake.decide
+    fake.decide = lambda *a, hard_seen=hard, hard=False, **k: hard_seen.append(hard) or real(*a, **k)
+    run(fake, FakeHands(static=True))
+    assert hard[:3] == [False, True, True]
 
 
 def test_a_sent_message_ends_a_simple_task(monkeypatch):

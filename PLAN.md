@@ -76,6 +76,7 @@ Confirm model names and limits in the official docs at build time, because they 
 | `wait` | `seconds` (max 10) |
 | `close_app` | `name`. It asks, closes, and checks that it is gone |
 | `open_chat`, `send_message` | `name`, `text`. Fixed steps in code. It asks before sending |
+| `delete_message` | `name`, `text`. Fixed steps in code. It shows the message and asks first |
 | `reply_for_me` | `name`. It stays in one chat, drafts a reply to each new message, and asks before each one |
 | `find_file` | `name`. It returns file names only |
 | `send_file` | `name`, `file_id`. Fixed steps in code. It asks before sending |

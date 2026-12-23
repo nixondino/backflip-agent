@@ -4,16 +4,11 @@ Windows tells us when a new message appears, so the AI is only asked then. The A
 reads the chat from a picture and writes a draft. It can never send anything itself.
 """
 import logging
-import re
 
 from . import chats, screen
 from .safety import clean_name, is_own_chat
 
 log = logging.getLogger("backflip")
-MESSAGES = (0.26, 0.1, 1, 0.9)  # the part of the window with the conversation in it
-MEDIA = re.compile(r"\b(voice message|photo|picture|image|video|sticker|gif|document|file)\b", re.IGNORECASE)
-NOT_A_MESSAGE = re.compile(r"[\W\d]*|[\W\d]*[ap]\.?m\.?\W*|(delivered|read|sent|pending|edited|today|yesterday|online|"
-                           r"typing|forwarded|\d+ unread messages?)\W*", re.IGNORECASE)
 
 SYSTEM = """You write chat messages for the owner of a Windows PC. You get what the owner said about this chat and a
 picture of it. The owner's own messages are on the right. The other person's are on the left. A list of other chats at the
@@ -36,10 +31,8 @@ SCHEMA = {
 
 
 def newest(hands, window):
-    """The last few things in the conversation, top to bottom, without times and ticks."""
-    items = [c for c in hands.eyes.named_items(window, MESSAGES)
-             if (c.kind == "Text" or MEDIA.search(c.name)) and not NOT_A_MESSAGE.fullmatch(c.name.strip())]
-    return [c.name for c in sorted(items, key=lambda c: (c.rect[3], c.rect[0]))][-4:]
+    """The last few messages, top to bottom."""
+    return [c.name for c in chats.messages(hands, window)][-4:]
 
 
 def only_ours_is_new(before, now, reply):
@@ -121,7 +114,7 @@ class Replies:
 
     def _picture(self):
         left, top, right, bottom = self.window.rect
-        return screen.capture((left + int((right - left) * MESSAGES[0]), top, right, bottom))
+        return screen.capture((left + int((right - left) * chats.MESSAGES[0]), top, right, bottom))
 
     def _agree_on_reply(self):
         """Drafts and asks until the owner is happy. Returns the reply, None or "stop"."""

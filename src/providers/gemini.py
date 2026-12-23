@@ -28,35 +28,38 @@ def _quota(answer):
 class Gemini(Provider):
     name = "Gemini"
 
-    def __init__(self, models, count=lambda *said, **more: None, post=post):
+    def __init__(self, models, count=lambda *said, **more: None, post=post, smart=None, thinking="medium"):
         self.key = os.getenv("GEMINI_API_KEY", "").strip()
         if not self.key:
             raise ProviderError("There is no Gemini key in the .env file yet.")
         self.models, self.count, self._post = list(models), count, post
+        self.smart, self.thinking = smart, thinking
         self._used_up = UsedUp()
 
-    def decide(self, system, text, image, schema, switch, picture_optional=False):
+    def decide(self, system, text, image, schema, switch, picture_optional=False, hard=False):
         parts = [{"text": text}]
         if image:
             data = io.BytesIO()
             image.save(data, "JPEG", quality=80)
             parts.append({"inlineData": {"mimeType": "image/jpeg",
                                          "data": base64.b64encode(data.getvalue()).decode()}})
-        return self._ask(system, parts, schema, switch)
+        first = [self.smart] if hard and self.smart else []
+        return self._ask(system, parts, schema, switch, [*first, *self.models], self.thinking)
 
     def listen(self, system, wav, schema, switch):
         """Like decide, but for a sound recording."""
         sound = {"mimeType": "audio/wav", "data": base64.b64encode(wav).decode()}
-        return self._ask(system, [{"inlineData": sound}], schema, switch)
+        return self._ask(system, [{"inlineData": sound}], schema, switch, self.models, "minimal")
 
-    def _ask(self, system, parts, schema, switch):
+    def _ask(self, system, parts, schema, switch, models, thinking):
         body = {
             "systemInstruction": {"parts": [{"text": system}]},
             "contents": [{"role": "user", "parts": parts}],
-            "generationConfig": {"responseMimeType": "application/json", "responseJsonSchema": schema},
+            "generationConfig": {"responseMimeType": "application/json", "responseJsonSchema": schema,
+                                 "thinkingConfig": {"thinkingLevel": thinking}},
         }
         problem = "Gemini's free limit for today is used up."
-        for model in self.models:
+        for model in models:
             if model in self._used_up:
                 continue
             for last_try in (False, True):

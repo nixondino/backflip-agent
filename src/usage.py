@@ -39,8 +39,8 @@ class Usage:
     def __init__(self, config, path=ROOT / "logs" / "usage.json", now=time.time):
         self.path, self.now, self._lock = path, now, threading.Lock()
         ai, self.limits = config["ai"], config["ai"]["daily_limits"]
-        self.gemini = list(ai["gemini"]["models"])
-        self.names = {model: "Gemini " + model.split("-")[1] for model in self.gemini}
+        self.gemini = [*ai["gemini"]["models"], *filter(None, [ai["gemini"].get("smart")])]
+        self.names = {model: "Gemini " * (model == self.gemini[0]) + model.split("-")[1] for model in self.gemini}
         self.names.update({model: "Groq" for model in ai["groq"]["models"]})
         self.names.update({config["voice"]["model"]: "voice", config["research"]["model"]: "search"})
 

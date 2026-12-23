@@ -27,6 +27,10 @@ While it works, Backflip sends Google (or Groq, when Gemini's free limit runs ou
 
 The two lines under the title show how many free AI requests are left. Groq reports its own numbers, so they are exact after the first request. Google does not report them, so the Gemini numbers say "about": Backflip counts its own requests and takes them off the limits in `config.yaml` (`daily_limits`). Requests from other programs that use the same key are not counted. Your real Gemini limits are at https://aistudio.google.com/rate-limit.
 
+### When it is not sure
+
+Backflip should do what you asked and nothing more. In a chat app it stops after 3 clicks of its own that were not enough, and it never right-clicks there by itself. When a step goes wrong, it asks a smarter model (`smart` in `config.yaml`, about 20 free requests a day). `thinking` sets how long the AI thinks before each step: `low` is faster, `high` is more careful.
+
 ### Direct commands
 
 Some jobs are done straight away, without the mouse, which is much faster: making folders, renaming, moving, opening and deleting files or folders, opening a website, searching Google, Images, YouTube or Maps, and changing the volume. For everything else it uses the mouse and keyboard.
@@ -36,6 +40,8 @@ It is a fixed list in `src/commands.py`, so the AI can't run commands of its own
 ### Chats and files
 
 For a chat it always does the same thing: it finds the person in the list of chats, checks the name at the top, types, and asks you. "My own chat" is the one marked "(You)". It asks before it sends anything, and shows you the message and the file first. It finds files by name in the folders listed under `files` in `config.yaml`. Only matching file and folder names go to the AI while it searches, and names that look secret, such as `.env` or anything with "password", are skipped.
+
+To delete one message, say whose chat and which message, for example "delete my last message to Asha" or "delete the message about the party in Asha's chat for everyone". The message has to be on the screen. It shows you the message and asks first. Without "for everyone" it is only deleted for you.
 
 ### Answering somebody for you
 

@@ -19,11 +19,12 @@ class Unavailable(ProviderError):
 class Provider:
     name = ""
 
-    def decide(self, system, text, image, schema, switch, picture_optional=False):
+    def decide(self, system, text, image, schema, switch, picture_optional=False, hard=False):
         """Returns the model's answer as a dict that follows the schema.
 
         image is a PIL picture or None. switch lets the user stop any waiting.
         picture_optional means the text alone is probably enough.
+        hard means that the last step failed, so a smarter model is worth it.
         """
         raise NotImplementedError
 

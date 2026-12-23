@@ -15,5 +15,6 @@ def make_provider(config, count=lambda name: None, tell=lambda text: None):
             raise ProviderError(f"Unknown AI provider in config.yaml: {name}")
         if providers and not os.getenv(f"{name.upper()}_API_KEY"):
             continue  # a backup without a key is simply not used
-        providers.append(known[name](config["ai"][name]["models"], count))
+        more = {k: v for k, v in config["ai"][name].items() if k in ("smart", "thinking")}
+        providers.append(known[name](config["ai"][name]["models"], count, **more))
     return Chain(providers, tell)

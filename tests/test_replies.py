@@ -21,7 +21,7 @@ class Chat(FakeApp):
 
     def named_items(self, window, area):
         found = super().named_items(window, area)
-        if area == replies.MESSAGES:
+        if area == replies.chats.MESSAGES:
             self.looks += 1
             if self.looks in self.arrives:
                 self.arrives[self.looks](self) if callable(self.arrives[self.looks]) else self.talk.append(self.arrives[self.looks])

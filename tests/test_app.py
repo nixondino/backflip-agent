@@ -139,7 +139,7 @@ def test_command_reaches_the_ai_and_shows_the_result(backflip, monkeypatch):
     from src import actions
 
     class AI:
-        def decide(self, system, text, image, schema, switch, picture_optional=False):
+        def decide(self, system, text, image, schema, switch, picture_optional=False, hard=False):
             assert "say hello" in text
             return {"reason": "ok", "action": "done", "summary": "Hello there", "risk": "low"}
 

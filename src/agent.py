@@ -17,7 +17,7 @@ from .safety import means_own_chat
 log = logging.getLogger("backflip")
 
 KINDS = ["click", "double_click", "right_click", "type_text", "press_keys", "scroll", "open_app", "close_app",
-         "wait", "draw", "open_chat", "send_message", "reply_for_me", "find_file", "send_file", "attach_file", "look_up", "study",
+         "wait", "draw", "open_chat", "send_message", "reply_for_me", "delete_message", "find_file", "send_file", "attach_file", "look_up", "study",
          *commands.KINDS, "ask_user", "done"]
 SCHEMA = {
     "type": "object",
@@ -28,12 +28,12 @@ SCHEMA = {
         "target": {"type": "string", "description": "For clicks: the name of the person, chat or button you mean to click"},
         "x": {"type": "number", "description": "For clicks with no matching control: 0 is left, 1000 is right"},
         "y": {"type": "number", "description": "For clicks with no matching control: 0 is top, 1000 is bottom"},
-        "text": {"type": "string", "description": "For type_text and send_message, with real line breaks between lines and no key names such as {ENTER}. For draw: a short label"},
+        "text": {"type": "string", "description": "For delete_message: words from the message, or leave it out for the newest one. For type_text and send_message, with real line breaks between lines and no key names such as {ENTER}. For draw: a short label"},
         "keys": {"type": "string", "description": "For press_keys, such as ctrl+n or enter"},
         "shape": {"type": "string", "enum": ["circle", "box", "arrow"], "description": "For draw"},
         "direction": {"type": "string", "enum": ["up", "down", "left", "right"]},
         "amount": {"type": "integer", "description": "For scroll: 1 to 20"},
-        "name": {"type": "string", "description": "For open_app: a name from the app list. For close_app: the name of the app. For open_chat, send_message, reply_for_me and send_file: who the chat is with, or \"my own chat\". For find_file: words from the file or folder name. For make_folder and rename: the new name"},
+        "name": {"type": "string", "description": "For open_app: a name from the app list. For close_app: the name of the app. For open_chat, send_message, reply_for_me, delete_message and send_file: who the chat is with, or \"my own chat\". For find_file: words from the file or folder name. For make_folder and rename: the new name"},
         "place": {"type": "string", "description": "For make_folder and move: the folder, such as desktop, documents/School or School"},
         "url": {"type": "string", "description": "For open_website: only the site the owner named, such as youtube.com"},
         "site": {"type": "string", "enum": list(commands.SITES), "description": "For search"},
@@ -60,6 +60,8 @@ Direct commands. They are much faster than the mouse and keyboard, so when one f
 - Set finishes to true when nothing else is left to do after it. When the owner also wants an answer from the page, set it to false.
 
 How to work:
+- Do exactly what the owner asked, and nothing more. Do not add steps, fix other things or tidy up. If you do not see how
+  to do it, use ask_user. Do not click on things to find out what they do.
 - Only these apps can be opened with open_app: {apps}. The browser opens on Google.
 - To close an app, use close_app, even when no window can be used right now. Do not use alt+f4.
 - To click, use control_id only when the name in the list is what you want to click. Otherwise use x and y from the picture. Chat lists are often missing from the list of controls. Never guess a number.
@@ -70,6 +72,8 @@ How to work:
   If the owner did not say what to write, use ask_user. Never make up a message.
 - When the owner wants you to answer a person's messages as they come in, or to keep a chat going for them, use
   reply_for_me with the name. It stays in the chat, reads each new message, asks the owner before each reply, and ends this task.
+- To delete a message in a chat, use delete_message once with the name, and text if the owner said which one. It finds the
+  message, asks the owner and deletes it. Never select or click on chats or messages for this yourself.
 - To only open a chat, use open_chat, which also opens the app. For the owner's own chat, the name is "my own chat".
 - If no chat or more than one chat fits, use ask_user.
 - To send a file: use find_file, then send_file with the name of the person and the file_id. It does everything else. If find_file gives several files
@@ -112,7 +116,7 @@ CHECKER = """You check the work of an assistant that uses a Windows PC. It says 
 
 # What each action cannot do without. The model sometimes leaves one out.
 NEEDS = {"type_text": ["text"], "press_keys": ["keys"], "scroll": ["direction", "amount"], "open_app": ["name"],
-         "close_app": ["name"], "open_chat": ["name"], "send_message": ["name", "text"], "reply_for_me": ["name"], "find_file": ["name"],
+         "close_app": ["name"], "open_chat": ["name"], "send_message": ["name", "text"], "reply_for_me": ["name"], "delete_message": ["name"], "find_file": ["name"],
          "attach_file": ["file_id"], "send_file": ["name", "file_id"], "look_up": ["query"], "study": ["query"], "wait": ["seconds"],
          "make_folder": ["name"], "rename": ["file_id", "name"], "move": ["file_id", "place"], "delete": ["file_id"],
          "open_file": ["file_id"], "open_website": ["url"], "search": ["query"],
@@ -257,13 +261,14 @@ class Agent:
                        "Try a clearly different way, or use ask_user.")
         optional = picture_optional(seen, state)
         complaint, schema = "", SCHEMA
+        stuck = {"hard": True} if state["failures"] or state["unchanged"] else {}
         for _ in range(3):
             action = None
             self.hands.switch.check()
             try:
                 action = self.provider.decide(self.system, prompt + complaint,
                                               seen.image if seen else None, schema, self.hands.switch,
-                                              picture_optional=optional)
+                                              picture_optional=optional, **stuck)
                 action = self._ask_for_message(action)
                 validate(action, seen or Observation(None), self.hands.apps)
                 if state["tried"].count(_essence(action)) >= 2:
@@ -334,6 +339,8 @@ class Agent:
             else:
                 note = self.hands.perform(action, state["seen"])
                 step += f" {note}" if note else ""
+                if kind == "delete_message" and note.startswith("Checked: ") and is_simple(state["goal"]):
+                    return {"reply": note.removeprefix("Checked: ").capitalize()}
                 if kind == "send_message" and note and "left the box" in note:
                     if is_simple(state["goal"]):
                         who = "your own chat" if means_own_chat(action["name"]) else action["name"].strip()
@@ -401,7 +408,7 @@ def _summary(action, seen):
         return f"{kind} on {where}."
     details = {"type_text": "text", "press_keys": "keys", "scroll": "direction", "open_app": "name", "close_app": "name",
                "wait": "seconds", "ask_user": "question",
-               "open_chat": "name", "send_message": "name", "reply_for_me": "name", "find_file": "name", "attach_file": "file_id", "send_file": "name", "look_up": "query", "study": "query",
+               "open_chat": "name", "send_message": "name", "reply_for_me": "name", "delete_message": "name", "find_file": "name", "attach_file": "file_id", "send_file": "name", "look_up": "query", "study": "query",
                "make_folder": "name", "rename": "name", "move": "place", "delete": "file_id", "open_file": "file_id",
                "open_website": "url", "search": "query"}
     if kind == "volume":
