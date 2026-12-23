@@ -203,6 +203,26 @@ def send_message(hands, window, who, text):
     return f"{note} {hands.perform({'action': 'press_keys', 'keys': 'enter'}, hands.look())}"
 
 
+def send_approved(hands, window, text):
+    """Sends a message in the open chat that the owner has just approved word for word."""
+    _go_to_message_box(hands, window)
+    _clear_message_box(hands, window)
+    hands.perform({"action": "type_text", "text": text}, hands.look())
+    hands.switch.sleep(0.3)
+    box = _message_box(hands, window)
+    if box is False or box and re.findall(r"\w+", box[1]) != re.findall(r"\w+", text):
+        if box:
+            pyautogui.hotkey("ctrl", "a")
+            pyautogui.press("backspace")
+        hands.draft = ""
+        raise hands.Refused("what is in the message box is not what you approved")
+    if not hands.check_chat(window)[1]:
+        raise hands.Refused("I can't read whose chat is open any more")
+    hands.same_window(window)
+    pyautogui.press("enter")
+    return hands._after_sending(True, box)
+
+
 def _clear_message_box(hands, window):
     """Old text would be sent together with the new message, so ask and remove it."""
     old = _left_over(_message_box(hands, window))
@@ -225,7 +245,7 @@ def send_file(hands, window, who, path):
     open_chat(hands, window, who)
     _clear_message_box(hands, window)
     chat, _ = hands.check_chat(window)
-    if not hands.confirm(f"I want to send this file.\n\n{chat}\n\nFile: {path}\n\nGo ahead?", window):
+    if not hands.confirm(f"I want to send this file.\n\n{chat}\n\nFile: {path}\n\nGo ahead?", window, aloud=True):
         raise hands.Declined("You said no")
     hands.check_chat(window)  # the popup takes time, and the chat must still be the same
     _go_to_message_box(hands, window)

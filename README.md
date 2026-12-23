@@ -31,6 +31,16 @@ The two lines under the title show how many free AI requests are left. Groq repo
 
 For a chat it always does the same thing: it finds the person in the list of chats, checks the name at the top, types, and asks you. "My own chat" is the one marked "(You)". It asks before it sends anything, and shows you the message and the file first. It finds files by name in the folders listed under `files` in `config.yaml`. Only matching file names go to the AI while it searches, and names that look secret, such as `.env` or anything with "password", are skipped.
 
+### Answering somebody for you
+
+Say or type who it is and what the chat is about, for example: "Reply to Asha for me. She is asking about Saturday's party, and I can come at six." Backflip opens that chat and stays in it. For each new message it writes a reply, shows you the message and the reply, and sends it only after your yes. If it needs a fact from you, it asks. It ends when you say "stop" at a question, press `Ctrl+Alt+Q`, or after 30 minutes without a new message (`reply_minutes`).
+
+- Keep the chat in front. While another window or another chat is in front, it pauses and reads nothing.
+- It works in the chat app itself, such as WhatsApp for Windows, not in a chat inside the browser.
+- Each new message uses about one AI request. Waiting uses none. The picture of the chat goes to Google, or to Groq as the backup.
+
+When Backflip asks before sending in any chat, you can click, or say "yes", "send it" or "no" in English. While Backflip answers for you, you can also say "say that I'm late" to change the reply, or "stop". The microphone is on while that question is open, and what it hears goes to Groq. It can't tell whose voice it is, so a "yes" from somebody else or from a video could also send the message. Deleting, closing apps and everything else still needs a click.
+
 ### Looking things up
 
 It searches the web through Groq, and saves each answer as a note in the `vault` folder. To browse the notes, choose **Open folder as vault** in Obsidian and pick that folder. It reads its own notes before searching again. The vault stays on your PC and is never committed.

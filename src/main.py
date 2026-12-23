@@ -197,6 +197,44 @@ class Backflip:
     def find_file(self, name):
         return files.find(name, self.config["files"]["folders"])
 
+    def ask_aloud(self, question, change=False):
+        """Asks before sending in a chat. The owner can click, or just say it."""
+        from . import voice
+
+        def listen(ended):
+            try:
+                return voice.hear_answer(ended, self.config["voice"], self.switch, self.usage.count,
+                                         voice.yes_no_or_change if change else voice.yes_or_no)
+            except Stopped:
+                pass
+            except ProviderError as error:
+                self.app.say(f"I can't hear your answer, so please click. {error}")
+            except Exception:
+                self.log.exception("failed: hearing the answer")
+
+        hint = ('I\'m listening: say "yes", "send it" or "no".' if not change else
+                'I\'m listening: say "yes", "send it", "no" or "stop". To change it, say "say that ..."')
+        answer = self.app.ask(f"{question}\n\n{hint}", listen)
+        self.app.set_note(self.usage.text())
+        return answer if change else answer is True
+
+    def reply_for_me(self, hands, who, goal, lessons):
+        """Answers one person's messages until the owner stops it."""
+        from .replies import Replies
+
+        def draft(*what):
+            try:
+                return self.provider.decide(*what, self.switch)
+            finally:
+                self.app.set_note(self.usage.text())
+
+        def show(text):
+            self.app.say(f"  {text}")
+            self.app.set_active(f"{text[:70]}  ·  Ctrl+Alt+Q stops")
+
+        return Replies(hands, goal, draft, lambda question: self.ask_aloud(question, change=True), self.app.ask_text,
+                       show, self.config["chats"]["reply_minutes"], lessons).run(who)
+
     def _researcher(self):
         return Researcher(self.config["research"], self.provider, self.memory, self.usage.count)
 
@@ -256,7 +294,7 @@ class Backflip:
 
         asker = trial or self.app
         hands = Hands(self.switch, self.blocklist, asker.ask, self._apps(), draw=draw,
-                      move_banner=self.app.move_banner)
+                      move_banner=self.app.move_banner, ask_aloud=None if trial else self.ask_aloud)
         agent = Agent(hands, self.provider, asker.ask_text, show, self.config["ai"]["max_steps"], self)
         window = active_window()
         in_the_way = not window or window.pid == os.getpid()

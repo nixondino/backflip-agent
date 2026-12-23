@@ -120,9 +120,10 @@ class App:
     def cancel_confirm(self):
         self.run_on_ui(self._cancel_confirm)
 
-    def ask(self, question):
-        """Waits for Yes or No. Closing, stopping or no answer all mean No."""
-        return self._wait_for_answer(question, False, self.confirm_timeout)
+    def ask(self, question, listen=None):
+        """Waits for Yes or No. Closing, stopping or no answer all mean No.
+        listen(ended) can give the answer instead of a click. It must return when ended is set."""
+        return self._wait_for_answer(question, False, self.confirm_timeout, listen)
 
     def ask_text(self, question):
         """Waits for a typed answer. Returns None if there is none."""
@@ -179,17 +180,27 @@ class App:
     def bring_back(self):
         self.run_on_ui(self._bring_back)
 
-    def _wait_for_answer(self, question, typed, timeout):
-        answered, answer = threading.Event(), []
+    def _wait_for_answer(self, question, typed, timeout, listen=None):
+        answered, answer, spoken = threading.Event(), [], []
 
         def finish(value):
             if not answered.is_set():
                 answer.append(value)
                 answered.set()
 
+        def hear():
+            value = listen(answered)
+            if value is not None and not answered.is_set():
+                spoken.append(value)
+                finish(value)
+
         self.run_on_ui(self._show_confirm, question, finish, typed)
+        if listen:
+            threading.Thread(target=hear, daemon=True).start()
         if not answered.wait(timeout):
             finish(False)
+            self.cancel_confirm()
+        elif spoken:  # nobody clicked, so the popup is still there
             self.cancel_confirm()
         return answer[0]
 

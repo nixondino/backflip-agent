@@ -123,7 +123,7 @@ def validate(action, seen, apps):
              "That app is not on the allowed list")
     elif kind == "close_app":
         need(isinstance(action.get("name"), str) and len(action["name"].strip()) > 1, "name is missing")
-    elif kind in ("open_chat", "send_message"):
+    elif kind in ("open_chat", "send_message", "reply_for_me"):
         need(isinstance(action.get("name"), str) and action["name"].strip(), "name is missing: who is the chat with?")
         need(len(action["name"]) <= 60, "name is too long")
         need(action["name"].strip().lower() not in CHAT_APPS, "name must be who the chat is with, not the app")
@@ -187,8 +187,9 @@ def circle_mouse(switch, seconds=20, step=0.01):
 
 class Hands:
     def __init__(self, switch, blocklist, ask, apps, system=windows, eyes=controls,
-                 draw=lambda rect, shape, text: None, move_banner=lambda: None):
+                 draw=lambda rect, shape, text: None, move_banner=lambda: None, ask_aloud=None):
         self.switch, self.blocklist, self.ask = switch, blocklist, ask
+        self.ask_aloud = ask_aloud  # like ask, but the owner can also say the answer
         self.apps = {name.lower(): path for name, path in apps.items()}
         self.system, self.eyes, self.draw, self.move_banner = system, eyes, draw, move_banner
         self.goal, self.doubted = "", set()  # what the owner asked for, and chats that did not match it
@@ -202,6 +203,10 @@ class Hands:
 
     def look(self):
         return Observation(self._allowed_window())
+
+    def same_window(self, window):
+        """Stops here if another window came to the front, or this one moved."""
+        return self._same_window(Observation(window))
 
     def click_at(self, point, window):
         self._same_window(Observation(window))
@@ -269,7 +274,7 @@ class Hands:
             return self._close(action["name"].strip().lower())
 
         if kind in ("open_chat", "send_message"):
-            window = self._chat_app()
+            window = self.chat_app()
             if kind == "open_chat":
                 return chats.open_chat(self, window, action["name"].strip())
             note = chats.send_message(self, window, action["name"].strip(), action["text"].strip())
@@ -389,7 +394,7 @@ class Hands:
             raise Refused("That file is not there any more")
         if (who.lower(), str(path)) in self.sent_to and not AGAIN.search(self.goal):
             raise Refused("This file was already sent, and it is not sent twice. If nothing else is left, use done")
-        note = chats.send_file(self, self._chat_app(), who, path)
+        note = chats.send_file(self, self.chat_app(), who, path)
         self.sent_to.append((who.lower(), str(path)))
         return note
 
@@ -459,7 +464,7 @@ class Hands:
         """The names of the apps that have a window, without window titles."""
         return sorted({app_name(w) for w in self.system.open_windows()})
 
-    def _chat_app(self):
+    def chat_app(self):
         """The window of the chat app the owner means. Opens it if it is not in front."""
         goal = self.goal.lower()
         named = next((n for n in CHAT_APPS if re.search(rf"\b{n}\b", goal)), None)
@@ -561,14 +566,16 @@ class Hands:
             message = self.draft if in_chat else ""
             if box and box[1] and not _is_search(box):
                 message = box[1]  # what is really in the box, not what we think we typed
-            if not self.confirm(describe(action, name, window, message, self.attached, in_chat, chat), window):
+            if not self.confirm(describe(action, name, window, message, self.attached, in_chat, chat), window,
+                                aloud=in_chat and sends(action, name)):
                 raise Declined("You said no")
             return True
         return False
 
-    def confirm(self, question, window):
-        """Shows the popup, then goes back to the window. Returns True for Yes."""
-        answer = self.ask(question)
+    def confirm(self, question, window, aloud=False):
+        """Shows the popup, then goes back to the window. Returns True for Yes.
+        aloud means that a spoken yes counts too. That is only for sending in a chat."""
+        answer = (aloud and self.ask_aloud or self.ask)(question)
         log.info("asked first: %s", "yes" if answer else "no")
         self.switch.check()
         if answer:

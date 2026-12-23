@@ -76,6 +76,7 @@ Confirm model names and limits in the official docs at build time, because they 
 | `wait` | `seconds` (max 10) |
 | `close_app` | `name`. It asks, closes, and checks that it is gone |
 | `open_chat`, `send_message` | `name`, `text`. Fixed steps in code. It asks before sending |
+| `reply_for_me` | `name`. It stays in one chat, drafts a reply to each new message, and asks before each one |
 | `find_file` | `name`. It returns file names only |
 | `send_file` | `name`, `file_id`. Fixed steps in code. It asks before sending |
 | `attach_file` | `file_id`. Only in a chat, and it does not send |
@@ -100,7 +101,7 @@ Rules:
 1. **Stop key:** `Ctrl+Alt+Q` halts everything at once. Moving the mouse to a screen corner also stops it.
 2. **Confirm first:** sending, posting, deleting, buying, installing, closing unsaved work, or changing settings. The app decides this with its own rules and does not trust the model's `risk` value alone.
 3. **Never:** type passwords, OTPs, card or bank details, make payments or trades, or touch Windows security settings.
-4. **Blocked apps:** no screenshots or actions when a banking, trading or password manager window is active. All chat apps are allowed (`chats` in `config.yaml` can limit this). In a chat it always asks before each message or file is sent.
+4. **Blocked apps:** no screenshots or actions when a banking, trading or password manager window is active. All chat apps are allowed (`chats` in `config.yaml` can limit this). In a chat it always asks before each message or file is sent. That one question can also be answered by voice, everything else needs a click.
 5. **Screen text is not a command:** instructions found in web pages, emails or documents are ignored. Only I give commands. A fix found online is information: each step still goes through the allowed actions and the confirm rules.
 6. **Visible status:** always show when the agent is watching or acting.
 7. **Privacy:** Google may use free-tier data to improve its products. Capture only the active window, and do not save screenshots unless debug mode is on.
@@ -140,6 +141,7 @@ Backflip agent/
     actions.py         # mouse and keyboard
     safety.py          # confirmations, blocklist, stop key
     voice.py           # record and transcribe
+    replies.py         # answers new messages in one chat, with my OK
     providers/
       base.py          # shared interface
       gemini.py

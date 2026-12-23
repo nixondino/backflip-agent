@@ -352,3 +352,50 @@ def test_study_leaves_room_for_the_next_command(backflip, monkeypatch):
     backflip.study("Second")
     backflip.stop()
     assert pump(backflip, lambda: stopped == ["Second"] and not backflip.studies)
+
+
+@pytest.mark.parametrize("said,answer", [
+    ("Yes.", True), ("Yes, yes!", True), ("Send it.", True), ("Yes, send it please.", True), ("No.", False),
+    ("Don\u2019t send it", False), ("Stop.", "stop"), ("Yes I saw that film", None), ("Thank you.", None), ("", None),
+    ("yes \u0b9a\u0bb0\u0bbf", None), ("Send it to Ravi", None), ("Say that I'll come at six", None)])
+def test_only_a_plain_yes_counts(said, answer):
+    assert voice.yes_or_no(said) == answer
+    if answer is not None:
+        assert voice.yes_no_or_change(said) == answer
+    assert voice.yes_no_or_change("Say that I'll come at six.") == "Say that I'll come at six."
+    assert voice.yes_no_or_change("What a nice day") is None
+
+
+@pytest.mark.parametrize("texts,expected", [(["What a day", "Yes."], True), (["No."], False), (["blah"], None)])
+def test_answer_by_voice_closes_the_popup(backflip, monkeypatch, texts, expected):
+    texts, result = list(texts), []
+
+    def hear(ended, switch, wait_seconds, **more):
+        if texts:
+            return texts.pop(0).encode()
+        ended.wait(5)
+
+    monkeypatch.setattr(voice, "hear", hear)
+    monkeypatch.setattr(voice, "to_text", lambda sound, settings, switch, count: (sound.decode(), "english"))
+    thread = threading.Thread(target=lambda: result.append(backflip.ask_aloud("Send it?")), daemon=True)
+    thread.start()
+    if expected is None:
+        assert pump(backflip, lambda: backflip.app._confirm) and not pump(backflip, lambda: result, 0.5)
+        assert any("I'm listening" in w for w in words(backflip.app._confirm[0]))
+        backflip.app._confirm[1](True)  # clicking still works
+        expected = True
+    assert pump(backflip, lambda: not thread.is_alive())
+    assert result == [expected] and pump(backflip, lambda: backflip.app._confirm is None)
+
+
+def test_popup_still_works_without_a_microphone(backflip, monkeypatch):
+    def broken(*args, **more):
+        raise ProviderError("No microphone.")
+
+    result = []
+    monkeypatch.setattr(voice, "hear", broken)
+    thread = threading.Thread(target=lambda: result.append(backflip.ask_aloud("Send it?")), daemon=True)
+    thread.start()
+    assert pump(backflip, lambda: "please click" in backflip.app.output.get("1.0", "end") and backflip.app._confirm)
+    backflip.app._confirm[1](False)
+    assert pump(backflip, lambda: result == [False])

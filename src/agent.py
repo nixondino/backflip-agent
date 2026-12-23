@@ -15,7 +15,7 @@ from .providers.base import ProviderError
 log = logging.getLogger("backflip")
 
 KINDS = ["click", "double_click", "right_click", "type_text", "press_keys", "scroll", "open_app", "close_app",
-         "wait", "draw", "open_chat", "send_message", "find_file", "send_file", "attach_file", "look_up", "study", "ask_user", "done"]
+         "wait", "draw", "open_chat", "send_message", "reply_for_me", "find_file", "send_file", "attach_file", "look_up", "study", "ask_user", "done"]
 SCHEMA = {
     "type": "object",
     "properties": {
@@ -30,7 +30,7 @@ SCHEMA = {
         "shape": {"type": "string", "enum": ["circle", "box", "arrow"], "description": "For draw"},
         "direction": {"type": "string", "enum": ["up", "down", "left", "right"]},
         "amount": {"type": "integer", "description": "For scroll: 1 to 20"},
-        "name": {"type": "string", "description": "For open_app: a name from the app list. For close_app: the name of the app. For open_chat, send_message and send_file: who the chat is with, or \"my own chat\". For find_file: words from the file name"},
+        "name": {"type": "string", "description": "For open_app: a name from the app list. For close_app: the name of the app. For open_chat, send_message, reply_for_me and send_file: who the chat is with, or \"my own chat\". For find_file: words from the file name"},
         "seconds": {"type": "number", "description": "For wait: up to 10"},
         "file_id": {"type": "integer", "description": "For send_file and attach_file: the number that find_file gave"},
         "query": {"type": "string", "description": "For look_up and study: a full question in English"},
@@ -52,6 +52,8 @@ How to work:
 - The owner may speak Tamil, English or a mix. Always write reason, question, summary and labels in English. Type text into apps in English too, unless the owner asks for Tamil or gives the exact words to type.
 - To send a chat message, use send_message with both name and text. It opens the chat app, finds the chat,
   types, asks the owner, sends, and checks that it was sent. Do not click or search for the chat yourself.
+- When the owner wants you to answer a person's messages as they come in, or to keep a chat going for them, use
+  reply_for_me with the name. It stays in the chat, reads each new message, asks the owner before each reply, and ends this task.
 - To only open a chat, use open_chat, which also opens the app. For the owner's own chat, the name is "my own chat".
 - If no chat or more than one chat fits, use ask_user.
 - To send a file: use find_file, then send_file with the name of the person and the file_id. It does everything else. If find_file gives several files
@@ -94,7 +96,7 @@ CHECKER = """You check the work of an assistant that uses a Windows PC. It says 
 
 # What each action cannot do without. The model sometimes leaves one out.
 NEEDS = {"type_text": ["text"], "press_keys": ["keys"], "scroll": ["direction", "amount"], "open_app": ["name"],
-         "close_app": ["name"], "open_chat": ["name"], "send_message": ["name", "text"], "find_file": ["name"],
+         "close_app": ["name"], "open_chat": ["name"], "send_message": ["name", "text"], "reply_for_me": ["name"], "find_file": ["name"],
          "attach_file": ["file_id"], "send_file": ["name", "file_id"], "look_up": ["query"], "study": ["query"], "wait": ["seconds"],
          "ask_user": ["question"], "done": ["summary"]}
 
@@ -270,6 +272,8 @@ class Agent:
             return {"reply": "I'm looking that up. I'll show you the answer when I have it."}
         try:
             self.hands.guide(action, state["seen"])
+            if kind == "reply_for_me":
+                return {"reply": self.tools.reply_for_me(self.hands, action["name"].strip(), state["goal"], self.lessons)}
             if kind == "find_file":
                 self.files = self.tools.find_file(action["name"])
                 names = "; ".join(f"{i}. {p.name} (in {p.parent.name})" for i, p in enumerate(self.files, 1))
@@ -336,5 +340,5 @@ def _summary(action, seen):
         return f"{kind} on {where}."
     details = {"type_text": "text", "press_keys": "keys", "scroll": "direction", "open_app": "name", "close_app": "name",
                "wait": "seconds", "ask_user": "question",
-               "open_chat": "name", "send_message": "name", "find_file": "name", "attach_file": "file_id", "send_file": "name", "look_up": "query", "study": "query"}
+               "open_chat": "name", "send_message": "name", "reply_for_me": "name", "find_file": "name", "attach_file": "file_id", "send_file": "name", "look_up": "query", "study": "query"}
     return f"{kind} {action[details[kind]]!r}."

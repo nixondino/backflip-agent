@@ -84,3 +84,4 @@ chats:
   # "all", or a list of names from above, for example: [WhatsApp.exe, whatsapp]
   # Chats that are not allowed are blocked. [] blocks every chat.
   allowed: all
+  reply_minutes: 30          # it stops answering for you after this long without a new message

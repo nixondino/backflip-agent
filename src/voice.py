@@ -13,6 +13,7 @@ import json
 import logging
 import os
 import queue
+import re
 import time
 import urllib.error
 import urllib.request
@@ -52,6 +53,11 @@ The microphone is always on, so this may also be other people talking, a phone c
 - for_me: true only if somebody is giving the computer assistant a request. False for anything else, and when in doubt."""
 LIVE_SCHEMA = {**SCHEMA, "properties": {**SCHEMA["properties"], "for_me": {"type": "boolean"}},
                "required": [*SCHEMA["required"], "for_me"]}
+YES = ("yes", "yes send", "yes send it", "send", "send it", "send that", "send now", "yes do it", "yes go ahead", "go ahead")
+NO = ("no", "nope", "no don't", "don't send", "don't send it", "do not send", "do not send it", "no don't send it", "cancel",
+      "no cancel")
+STOP = ("stop", "stop it", "stop replying", "stop answering", "no stop")
+CHANGE = re.compile(r"\W*(?:no\W+)?(?:please\W+)?(say|tell|change|make|ask|write|reply|add)\b.*\w", re.IGNORECASE | re.DOTALL)
 FRAME = RATE // 20  # speech is found in steps of a twentieth of a second
 
 
@@ -95,9 +101,10 @@ def _loudness(frame):
     return (sum(s * s for s in samples) / len(samples)) ** 0.5
 
 
-def hear(ended, switch, wait_seconds, open_microphone=_open_microphone, longest=30):
+def hear(ended, switch, wait_seconds, open_microphone=_open_microphone, longest=30, shortest=8, pause=24):
     """Waits until somebody speaks and returns the sound once they stop. Returns None
-    if ended is set, or if nobody speaks for wait_seconds."""
+    if ended is set, or if nobody speaks for wait_seconds. shortest and pause count
+    twentieths of a second: how much speech there must be, and how much quiet ends it."""
     arrived, rest = queue.Queue(), b""
     noise, before, speech = 100.0, deque(maxlen=10), []  # before keeps the start of the first word
     lately, loud_frames, quiet = deque(maxlen=6), 0, 0
@@ -122,12 +129,48 @@ def hear(ended, switch, wait_seconds, open_microphone=_open_microphone, longest=
                     continue
                 speech.append(frame)
                 loud_frames, quiet = loud_frames + loud, 0 if loud else quiet + 1
-                if quiet >= 24 or len(speech) >= longest * 20:  # 1.2 seconds without speech
-                    if loud_frames >= 8:
+                if quiet >= pause or len(speech) >= longest * 20:
+                    if loud_frames >= shortest:
                         return b"".join(speech)
                     speech = []  # a cough or a click
                     before.clear()
                     lately.clear()
+    return None
+
+
+def yes_or_no(text):
+    """True, False or "stop" if that is all that was said. Anything else is None, because it may be
+    a video or somebody else talking."""
+    words = re.findall(r"[a-z']+", text.lower().replace("\u2019", "'"))
+    words = [w for i, w in enumerate(words) if w not in ("backflip", "please") and words[i - 1:i] != [w]]
+    said = " ".join(words)
+    if not re.search(r"[^\W\da-z]", text.lower()):  # no other script in between
+        if said in YES:
+            return True
+        if said in NO:
+            return False
+        if said in STOP:
+            return "stop"
+    return None
+
+
+def yes_no_or_change(text):
+    """Like yes_or_no, but also takes "say that I'll come at six" as a wish for another draft."""
+    answer = yes_or_no(text)
+    return text.strip() if answer is None and CHANGE.match(text) else answer
+
+
+def hear_answer(ended, settings, switch, count, understand_words=yes_or_no):
+    """Listens while a question is on the screen. Returns the answer, or None when ended is set."""
+    settings = {**settings, "languages": ["en"]}  # a single word is too short to guess the language from
+    for _ in range(8):  # somebody else's talk must not use up the free limit
+        sound = hear(ended, switch, 600, shortest=4, pause=14)
+        if sound is None:
+            return None
+        answer = understand_words(to_text(sound, settings, switch, count=count)[0])
+        log.info("voice: an answer was understood: %s", answer is not None)  # never what was said
+        if answer is not None:
+            return answer
     return None
 
 

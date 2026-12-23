@@ -201,6 +201,21 @@ def test_old_message_is_not_a_person(use):
     assert app.opened == "Ravi"
 
 
+@pytest.mark.parametrize("answer", [True, False])
+def test_only_sending_can_be_approved_aloud(use, answer):
+    app, aloud = FakeApp("Asha"), []
+    app.typed["message"] = "old words"
+    hands = use(app, "send hello to Asha")
+    hands.ask_aloud = lambda question: aloud.append(question) or answer
+    if answer:
+        hands.do(action="send_message", name="Asha", text="hello")
+    else:
+        with pytest.raises(Refused, match="You said no"):
+            hands.do(action="send_message", name="Asha", text="hello")
+    assert len(aloud) == 1 and '"hello"' in aloud[0] and app.sent == [("Asha", "hello")] * answer
+    assert len(hands.asked) == 1 and "old words" in hands.asked[0]  # replacing text still needs a click
+
+
 def test_two_people_with_the_name(use):
     app = FakeApp("Asha Home", "Asha Work")
     hands = use(app, "send hello to Asha")

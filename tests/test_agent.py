@@ -213,6 +213,13 @@ class FakeTools:
         self.studied.append(query)
 
 
+def test_answering_for_the_owner_ends_the_task():
+    tools, asked = FakeTools(), []
+    tools.reply_for_me = lambda hands, who, goal, lessons: asked.append((who, goal)) or "I stopped answering Asha."
+    reply, hands = run_with(tools, FakeAI(step("reply_for_me", name="Asha")))
+    assert reply == "I stopped answering Asha." and asked == [("Asha", "test goal")] and not hands.done
+
+
 def run_with(tools, ai, hands=None):
     hands = hands or FakeHands()
     return Agent(hands, ai, lambda q: "ok", lambda s: None, tools=tools).run("test goal"), hands
