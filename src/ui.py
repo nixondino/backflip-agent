@@ -24,7 +24,7 @@ def _button(parent, text, command, color=PANEL):
 
 
 class App:
-    def __init__(self, on_command, on_stop, on_test, confirm_timeout=60, on_talk=lambda down: None):
+    def __init__(self, on_command, on_stop, on_test, confirm_timeout=60, on_live=lambda: None):
         self.on_command, self.on_stop = on_command, on_stop
         self.confirm_timeout = confirm_timeout
         self._queue = queue.Queue()
@@ -59,10 +59,9 @@ class App:
         row = tk.Frame(root, bg=BG)
         row.pack(side="bottom", fill="x", padx=20, pady=6)
         _button(row, "Run", self._submit, ACCENT).pack(side="right", padx=(8, 0))
-        talk = _button(row, "Hold to talk", None)
-        talk.pack(side="right", padx=(8, 0))
-        talk.bind("<ButtonPress-1>", lambda _e: on_talk(True))
-        talk.bind("<ButtonRelease-1>", lambda _e: on_talk(False))
+        self.listen = _button(row, "Listen", on_live)
+        self.listen.configure(width=13)  # room for the longer text
+        self.listen.pack(side="right", padx=(8, 0))
         self.entry = tk.Entry(row, bg=PANEL, fg=TEXT, insertbackground=TEXT, relief="flat",
                               font=(FONT, 11))
         self.entry.pack(side="left", fill="x", expand=True, ipady=8)
@@ -108,6 +107,12 @@ class App:
         """Shows the pop-up with this text, or hides it when text is None."""
         self.run_on_ui(self._set_active, text)
 
+    def set_live(self, on):
+        """Shows on the button whether listening is on."""
+        color = DANGER if on else PANEL
+        self.run_on_ui(lambda: self.listen.configure(
+            text="Stop listening" if on else "Listen", bg=color, activebackground=color))
+
     def move_banner(self):
         """Moves the pop-up to the other end of the screen, when it covers something the agent has to click."""
         self.run_on_ui(self._move_banner)
@@ -134,7 +139,7 @@ class App:
     def draw(self, rect, shape, text):
         self.run_on_ui(overlay.draw, self.root, rect, shape, text, FONT)
 
-    def show_heard(self, heard, seconds, switch):
+    def show_heard(self, heard, seconds, switch, unsure_seconds=60):
         """Shows what was heard. Returns "run", "cancel" or "edit".
 
         When it was clear, no answer means "run". When it was not, it means "cancel".
@@ -157,7 +162,7 @@ class App:
                    ("Run", lambda: choose("run"))]
         self.run_on_ui(self.card.show, title, shown, buttons)
         if not heard.clear:
-            seconds = 60
+            seconds = unsure_seconds
         try:
             for _ in range(int(seconds * 10)):
                 switch.sleep(0.1)
@@ -211,7 +216,7 @@ class App:
         self.output.configure(state="disabled")
 
     def _set_active(self, text):
-        self.status.configure(text="Working" if text else "Ready")
+        self.status.configure(text="Ready" if not text else "Listening" if text.startswith("Listening") else "Working")
         if text is None:
             self.banner.withdraw()
             self.banner_low = False

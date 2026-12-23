@@ -6,7 +6,7 @@ Status: phase 1 works on Windows. Phase 2 works too. Phases 3 and 4 work: on 23 
 
 ## 1. Goals
 
-- Accept commands by text box or push-to-talk voice
+- Accept commands by text box or voice, either push-to-talk or a Listen button that stays on
 - See the screen through screenshots, and control the mouse and keyboard
 - Ask before risky actions, and stop instantly on a hotkey
 - Run on free API tiers at first

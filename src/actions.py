@@ -12,7 +12,7 @@ import pyautogui
 from pynput import keyboard, mouse
 
 from . import chats, controls, files, screen, windows
-from .safety import HARMLESS_IN_SETTINGS, Stopped, is_calculator_clear, is_own_chat, is_settings, open_chat, review, sends, shares_a_word
+from .safety import HARMLESS_IN_SETTINGS, MOVED, Stopped, is_calculator_clear, is_own_chat, is_settings, open_chat, review, sends, shares_a_word
 
 log = logging.getLogger("backflip")
 
@@ -166,7 +166,7 @@ def move_mouse(points, switch, step=0.01):
                 # Add up the last few moments, so a bump or a shaky touchpad is not a push.
                 pushes.append(math.dist(pyautogui.position(), last))
                 if sum(pushes) > GRAB_PIXELS:
-                    switch.stop("you moved the mouse")
+                    switch.stop(MOVED)
                     raise Stopped()
             last = (round(point[0]), round(point[1]))
             pyautogui.moveTo(*last)

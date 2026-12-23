@@ -20,6 +20,7 @@ voice:
   engine: gemini                  # understands Tamil and English mixed. "groq" sends recordings to Groq only
   model: whisper-large-v3         # Groq's speech model, used as the backup
   languages: [en, ta]             # for the backup: English and Tamil
+  live_minutes: 5                 # the Listen button turns itself off after this long without a command
   run_after_seconds: 4            # time to cancel after it shows what it heard
 
 # Apps it may open. A name like "whatsapp:" opens the installed app.

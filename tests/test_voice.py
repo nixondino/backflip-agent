@@ -49,6 +49,42 @@ def test_records_only_while_held():
         voice.record(threading.Event(), switch, open_microphone=open_microphone)
 
 
+def sound(seconds, level):
+    return array.array("h", [level, -level] * int(8000 * seconds)).tobytes()
+
+
+def hears(*parts, wait=0.4, ended=None, switch=None):
+    """Plays the parts to the microphone at once and returns what was picked up."""
+    class Microphone(FakeMicrophone):
+        def __enter__(self):
+            data = b"".join(parts)
+            for i in range(0, len(data), 1000):
+                self.callback(data[i:i + 1000], 500, None, None)
+
+    return voice.hear(ended or threading.Event(), switch or StopSwitch(), wait, open_microphone=Microphone)
+
+
+def test_hears_one_command_at_a_time():
+    quiet, speech = sound(2, 60), sound(1, 3000)
+    heard = hears(quiet, speech, sound(0.5, 60), speech, quiet, speech)  # a short pause does not end it
+    seconds = len(heard) / 2 / 16000
+    assert 3.5 < seconds < 4.5  # some quiet before it, 2.5 seconds, and the pause that ended it
+    assert not voice.is_silent(heard)
+    assert hears(quiet) is None and hears(quiet, sound(0.1, 9000), quiet) is None  # nothing, and a click
+    assert hears(sound(10, 100), sound(20, 280)) is None  # a fan
+    assert 29 < len(hears(sound(40, 3000))) / 2 / 16000 < 31  # it never records for ever
+
+
+def test_listening_can_be_ended():
+    ended, switch = threading.Event(), StopSwitch()
+    threading.Timer(0.2, ended.set).start()
+    start = time.monotonic()
+    assert hears(wait=60, ended=ended) is None and time.monotonic() - start < 1
+    switch.stop()
+    with pytest.raises(Stopped):
+        hears(wait=60, switch=switch)
+
+
 def test_silence():
     assert voice.is_silent(b"") and voice.is_silent(LOUD[:2000])
     assert voice.is_silent(array.array("h", [20, -20] * 16000).tobytes())
@@ -200,6 +236,79 @@ def test_hold_speak_and_run(backflip, monkeypatch, clear, choice, runs):
     if choice == "Edit":
         assert backflip.app.entry.get() == "Open Notepad"
     card.close()
+
+
+def test_open_microphone_ignores_other_talk(monkeypatch):
+    for answer, mine in (({**MIXED, "for_me": True}, True), ({**MIXED, "for_me": False}, False), (MIXED, False)):
+        assert voice.understand(LOUD, SETTINGS, StopSwitch(), FakeGemini(answer), live=True).for_me is mine
+    monkeypatch.setattr(voice, "to_text", lambda sound, settings, switch: ("open notepad", "english"))
+    assert not voice.understand(LOUD, SETTINGS, StopSwitch(), None, live=True).clear  # Whisper cannot tell
+
+
+def test_listen_button_runs_one_command_after_another(backflip, monkeypatch):
+    from src.safety import MOVED
+    said, ran, heard_by = ["open notepad", "blah", "open calculator", "stop listening"], [], []
+
+    def hear(ended, switch, wait_seconds):
+        if len(ran) == 2 and not heard_by:  # let the owner type one in between
+            heard_by.append(1)
+            assert ended.wait(3)
+            return None
+        return said.pop(0).encode()
+
+    def understand(sound, settings, switch, gemini, count, live):
+        text = sound.decode()
+        return voice.Heard(text, text, True, text != "blah")
+
+    def work_on(goal):
+        ran.append(goal)
+        if goal == "open calculator":
+            backflip.switch.stop(MOVED)
+            backflip.switch.check()
+        return f"Backflip: did {goal}"
+
+    monkeypatch.setattr(voice, "hear", hear)
+    monkeypatch.setattr(voice, "understand", understand)
+    monkeypatch.setattr(backflip, "provider", type("P", (), {"providers": []})())
+    monkeypatch.setattr(backflip, "_work_on", work_on)
+    backflip.app.listen.invoke()
+    assert pump(backflip, lambda: backflip.app.listen.cget("text") == "Stop listening")
+    assert pump(backflip, lambda: heard_by and backflip.waiting)
+    assert ran == ["open notepad", "open calculator"] and backflip.live  # moving the mouse only ended the task
+    assert "blah" not in backflip.app.output.get("1.0", "end")
+    backflip.on_command("typed one")
+    assert pump(backflip, lambda: not backflip.worker.is_alive())
+    assert ran[-1] == "typed one"
+    assert pump(backflip, lambda: backflip.app.listen.cget("text") == "Listen") and not backflip.live
+    assert "I stopped listening" in backflip.app.output.get("1.0", "end")
+    backflip.app.card.close()
+
+
+@pytest.mark.parametrize("how", ["button", "stop key", "nobody speaks", "no AI"])
+def test_ways_listening_ends(backflip, monkeypatch, how):
+    monkeypatch.setitem(backflip.config["voice"], "live_minutes", 0.005 if how == "nobody speaks" else 5)
+
+    def hear(ended, switch, wait_seconds):
+        if how == "no AI":
+            return b"x"
+        for _ in range(100):
+            if ended.wait(0.05) or wait_seconds < 1:
+                return None
+            switch.check()
+
+    def understand(*args):
+        raise ProviderError("The free limit is reached.")
+
+    monkeypatch.setattr(voice, "hear", hear)
+    monkeypatch.setattr(voice, "understand", understand)
+    monkeypatch.setattr(backflip, "provider", type("P", (), {"providers": []})())
+    backflip.app.listen.invoke()
+    if how in ("button", "stop key"):
+        assert pump(backflip, lambda: backflip.waiting)
+        backflip.app.listen.invoke() if how == "button" else backflip.stop()
+    assert pump(backflip, lambda: not backflip.worker.is_alive() and backflip.app.listen.cget("text") == "Listen")
+    assert not backflip.live and not backflip.waiting
+    backflip.app.card.close()
 
 
 def test_silence_is_not_sent(backflip, monkeypatch):

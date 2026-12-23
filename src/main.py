@@ -1,7 +1,9 @@
 """Starts the app and joins the parts together."""
 import os
+import re
 import sys
 import threading
+import time
 
 from . import files
 from .apps import start_menu
@@ -11,10 +13,12 @@ from .lessons import Lessons
 from .memory import Memory
 from .providers import ProviderError, make_provider
 from .research import Researcher
-from .safety import Blocklist, Stopped, StopSwitch
+from .safety import MOVED, Blocklist, Stopped, StopSwitch
 from .ui import App
 from .usage import Usage
 from .windows import ON_WINDOWS, active_window, already_open, go_to_last_used, set_app_id, set_dpi_aware
+
+STOP_LISTENING = re.compile(r"\W*(?:please\W+)?(?:stop|quit|end|turn off)\W+(?:the\W+)?listening\b", re.IGNORECASE)
 
 
 class Backflip:
@@ -30,11 +34,13 @@ class Backflip:
         self.memory, self.lessons = Memory(), Lessons()
         self.studies = set()  # the stop switches of searches running in the background
         self.app = App(self.on_command, self.stop, self.on_test,
-                       self.config["confirm"]["timeout_seconds"], self.on_talk)
+                       self.config["confirm"]["timeout_seconds"], self.on_live)
         self.hotkey = listen(self.config["hotkeys"]["stop"], self.stop)
         self.talk_key = listen_while_held(self.config["hotkeys"]["talk"],
                                           lambda: self.on_talk(True), lambda: self.on_talk(False))
         self.let_go = threading.Event()  # set when the talk key is released
+        self.live = self.waiting = False  # listening is on, and it is waiting for somebody to speak
+        self.typed, self.end_wait = None, threading.Event()
 
     def stop(self):
         # The switch goes first, so stopping never waits for the window.
@@ -78,10 +84,14 @@ class Backflip:
 
     def on_command(self, text):
         self.app.say(f"You: {text}")
+        if self.waiting:  # the listening task runs it, and then goes on listening
+            self.typed = text
+            self.end_wait.set()
+            return
         self.start_task("Working", lambda: self._work_on(text))
 
     def on_talk(self, down):
-        """The talk key or button went down or up. Must return at once."""
+        """The talk key went down or up. Must return at once."""
         if not down:
             self.let_go.set()
         elif not (self.worker and self.worker.is_alive()):
@@ -94,18 +104,85 @@ class Backflip:
         sound = voice.record(self.let_go, self.switch)
         if voice.is_silent(sound):
             return "I didn't hear anything. Hold the keys down while you speak."
+        return self._run_spoken(sound)
+
+    def on_live(self):
+        """The Listen button turns listening on or off."""
+        if self.live:
+            self.live = False
+            self.end_wait.set()
+            self.app.set_live(False)
+        elif self.worker and self.worker.is_alive():
+            self.app.say("Still busy. Press Listen again when this is finished.")
+        else:
+            self.live = True
+            self.app.set_live(True)
+            self.start_task("Listening", self._listen_live)
+
+    def _listen_live(self):
+        """Hears one command after another until it is turned off."""
+        from . import voice
+        limit, failed = self.config["voice"]["live_minutes"] * 60, 0
+        end = time.monotonic() + limit
+        self.app.say("I'm listening. Just speak, and stop for a moment when you have finished.")
+        try:
+            while self.live:
+                self.app.set_active("Listening  ·  just speak. Ctrl+Alt+Q turns this off")
+                self.typed = None
+                self.end_wait.clear()
+                self.waiting = True
+                if not self.live:  # it was turned off just now
+                    break
+                sound = voice.hear(self.end_wait, self.switch, end - time.monotonic())
+                self.waiting = False
+                if self.typed is None and sound is None:
+                    if self.live:
+                        return f"I stopped listening, because I heard no command for {limit / 60:g} minutes."
+                    break
+                try:
+                    reply = self._run_spoken(sound, live=True) if self.typed is None else self._work_on(self.typed)
+                    failed = 0
+                except Stopped:
+                    if self.switch.reason != MOVED:
+                        raise
+                    self.switch.reset()
+                    reply = f"Stopped, because {MOVED}. I'm still listening."
+                except ProviderError as error:
+                    failed += 1
+                    if failed == 3:
+                        raise
+                    reply = str(error)
+                if reply:
+                    self.app.say(reply)
+                    self.app.show_reply(reply.removeprefix("Backflip: "))
+                    end = time.monotonic() + limit
+            return "I stopped listening."
+        finally:
+            self.live = self.waiting = False
+            self.app.set_live(False)
+
+    def _run_spoken(self, sound, live=False):
+        """Works out what was said, shows it, and does it. Returns None for talk that was not for Backflip."""
+        from . import voice
         self.app.set_active("Working out what you said")
         keys_present()
         if not self.provider:
             self.provider = make_provider(self.config, self.usage.count, self.app.say)
         gemini = next((p for p in self.provider.providers if hasattr(p, "listen")), None)
-        heard = voice.understand(sound, self.config["voice"], self.switch, gemini, self.usage.count)
+        heard = voice.understand(sound, self.config["voice"], self.switch, gemini, self.usage.count, live)
         self.app.set_note(self.usage.text())
+        if live and not (heard.words and heard.for_me):
+            self.log.info("voice: talk that was not for me")  # never what was said
+            return None
+        if live and STOP_LISTENING.match(heard.command):
+            self.live = False
+            return None
         if not heard.words:
             return "I couldn't make out any words. Please try again."
         self.app.say(f"You said: {heard.words}")
         self.app.set_active("Check what I heard  ·  Ctrl+Alt+Q cancels")
-        choice = self.app.show_heard(heard, self.config["voice"]["run_after_seconds"], self.switch)
+        choice = self.app.show_heard(heard, self.config["voice"]["run_after_seconds"], self.switch,
+                                     unsure_seconds=15 if live else 60)
         if choice != "run":
             return "OK, I won't run that." if choice == "cancel" else "Change the words, then press Enter."
         return self._work_on(heard.goal)

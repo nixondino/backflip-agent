@@ -1,21 +1,24 @@
-"""Records while the talk key is held, and works out what was said.
+"""Records what the owner says, and works out what was said.
 
 Gemini listens first, because it copes with Tamil and English mixed in one
 sentence. Groq's speech model is the backup.
 
-The microphone is only open while the key is held. Recordings stay in memory
-and are never saved.
+The microphone is only open while the talk key is held, or while the owner has turned
+listening on. Then the PC itself waits for speech, and only the speech goes to the AI.
+Recordings stay in memory and are never saved.
 """
 import array
 import io
 import json
 import logging
 import os
+import queue
 import time
 import urllib.error
 import urllib.request
 import uuid
 import wave
+from collections import deque
 from dataclasses import dataclass
 
 from .providers.base import ProviderError, Unavailable, post_patiently
@@ -43,12 +46,21 @@ SCHEMA = {
     "required": ["heard", "command", "clear"],
 }
 
+# Added while the microphone stays on, because then it also hears other people and videos.
+LIVE = """
+The microphone is always on, so this may also be other people talking, a phone call, a video or music.
+- for_me: true only if somebody is giving the computer assistant a request. False for anything else, and when in doubt."""
+LIVE_SCHEMA = {**SCHEMA, "properties": {**SCHEMA["properties"], "for_me": {"type": "boolean"}},
+               "required": [*SCHEMA["required"], "for_me"]}
+FRAME = RATE // 20  # speech is found in steps of a twentieth of a second
+
 
 @dataclass
 class Heard:
     words: str  # as spoken
     command: str  # in English when Gemini listened
     clear: bool  # False means the user has to confirm it
+    for_me: bool = True  # False for talk that is not a request, while the microphone stays on
 
     @property
     def goal(self):
@@ -76,6 +88,47 @@ def record(released, switch, max_seconds=60, open_microphone=_open_microphone):
             switch.check()
         switch.sleep(0.15)  # catch the end of the last word
     return b"".join(chunks)
+
+
+def _loudness(frame):
+    samples = array.array("h", frame)
+    return (sum(s * s for s in samples) / len(samples)) ** 0.5
+
+
+def hear(ended, switch, wait_seconds, open_microphone=_open_microphone, longest=30):
+    """Waits until somebody speaks and returns the sound once they stop. Returns None
+    if ended is set, or if nobody speaks for wait_seconds."""
+    arrived, rest = queue.Queue(), b""
+    noise, before, speech = 100.0, deque(maxlen=10), []  # before keeps the start of the first word
+    lately, loud_frames, quiet = deque(maxlen=6), 0, 0
+    end = time.monotonic() + wait_seconds
+    with open_microphone(lambda data, frames, when, status: arrived.put(bytes(data))):
+        while not ended.is_set() and (speech or time.monotonic() < end):
+            switch.check()
+            try:
+                rest += arrived.get(timeout=0.1)
+            except queue.Empty:
+                continue
+            while len(rest) >= FRAME * 2:
+                frame, rest = rest[:FRAME * 2], rest[FRAME * 2:]
+                level, limit = _loudness(frame), max(250, noise * 3)
+                loud = level > (limit * 0.6 if speech else limit)
+                noise += (level - noise) * (0.001 if speech else 0.005 if loud else 0.05)  # gets used to a fan or music
+                if not speech:
+                    before.append(frame)
+                    lately.append(loud)
+                    if sum(lately) >= 4:
+                        speech, loud_frames, quiet = list(before), sum(lately), 0
+                    continue
+                speech.append(frame)
+                loud_frames, quiet = loud_frames + loud, 0 if loud else quiet + 1
+                if quiet >= 24 or len(speech) >= longest * 20:  # 1.2 seconds without speech
+                    if loud_frames >= 8:
+                        return b"".join(speech)
+                    speech = []  # a cough or a click
+                    before.clear()
+                    lately.clear()
+    return None
 
 
 def is_silent(sound):
@@ -121,19 +174,21 @@ def _upload(url, fields, wav, key):
         raise Unavailable("I couldn't reach Groq to understand the speech. Check the internet connection.") from error
 
 
-def understand(sound, settings, switch, gemini=None, count=lambda name: None):
-    """Returns what was said as a Heard."""
+def understand(sound, settings, switch, gemini=None, count=lambda name: None, live=False):
+    """Returns what was said as a Heard. live means that the microphone stays on."""
     if gemini and settings["engine"] == "gemini":
         try:
-            answer = gemini.listen(SYSTEM, _to_wav(sound), SCHEMA, switch)
+            answer = gemini.listen(SYSTEM + LIVE * live, _to_wav(sound), LIVE_SCHEMA if live else SCHEMA, switch)
             words, command = str(answer.get("heard") or "").strip(), str(answer.get("command") or "").strip()
             log.info("voice: gemini listened, clear: %s", answer.get("clear"))
-            return Heard(words or command, command or words, bool(words and command and answer.get("clear")))
+            return Heard(words or command, command or words, bool(words and command and answer.get("clear")),
+                         not live or answer.get("for_me") is True)
         except (ProviderError, ValueError) as error:
             log.warning("voice: gemini could not listen, using groq: %s", error)
     count("Groq voice")
     text, language = to_text(sound, settings, switch)
-    return Heard(text, text, language in ("en", "english"))
+    # This model cannot tell who is being spoken to, so with an open microphone the owner has to press Run.
+    return Heard(text, text, language in ("en", "english") and not live)
 
 
 def to_text(sound, settings, switch, upload=_upload):

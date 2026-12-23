@@ -12,6 +12,9 @@ class Stopped(Exception):
     """Raised inside a task when the user stops it."""
 
 
+MOVED = "you moved the mouse"
+
+
 class StopSwitch:
     """One switch that every task checks. Safe to use from any thread."""
 
