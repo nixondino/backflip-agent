@@ -10,7 +10,8 @@ from .config import ICON, ROOT
 def make():
     shell = CreateObject("WScript.Shell")
     path = Path(shell.SpecialFolders("Desktop")) / "Backflip.lnk"
-    link = shell.CreateShortcut(str(path))
+    from comtypes.gen.IWshRuntimeLibrary import IWshShortcut  # comtypes makes this when it opens the shell
+    link = shell.CreateShortcut(str(path)).QueryInterface(IWshShortcut)
     link.TargetPath = str(Path(sys.executable).with_name("pythonw.exe"))
     link.Arguments = "Backflip.pyw"
     link.WorkingDirectory = str(ROOT)
