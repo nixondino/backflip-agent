@@ -128,7 +128,7 @@ def test_english_or_tamil(monkeypatch, heard, tries):
 
     def upload(url, fields, wav, key):
         asked.append(fields.get("language"))
-        return 200, {"text": "நோட்பேட் திற", "language": "Tamil" if fields.get("language") else heard}
+        return 200, {"text": "நோட்பேட் திற", "language": "Tamil" if fields.get("language") else heard}, {}
 
     settings = {**SETTINGS, "languages": ["en", "ta"]}
     assert voice.to_text(LOUD, settings, StopSwitch(), upload)[0] == "நோட்பேட் திற"
@@ -139,7 +139,7 @@ def test_voice_problems(monkeypatch):
     monkeypatch.setenv("GROQ_API_KEY", "k")
     for status, words in ((401, "did not accept"), (429, "free limit"), (400, "error 400")):
         with pytest.raises(ProviderError, match=words):
-            voice.to_text(LOUD, SETTINGS, StopSwitch(), upload=lambda *a: (status, {}))
+            voice.to_text(LOUD, SETTINGS, StopSwitch(), upload=lambda *a: (status, {}, {}))
     monkeypatch.delenv("GROQ_API_KEY")
     with pytest.raises(ProviderError, match="needs the Groq key"):
         voice.to_text(LOUD, SETTINGS, StopSwitch())
@@ -199,12 +199,10 @@ def test_understands_mixed_speech(monkeypatch):
 
 @pytest.mark.parametrize("language,clear", [("english", True), ("tamil", False)])
 def test_groq_takes_over_and_tamil_needs_an_ok(monkeypatch, language, clear):
-    monkeypatch.setattr(voice, "to_text", lambda sound, settings, switch: ("open notepad", language))
-    counted = []
+    monkeypatch.setattr(voice, "to_text", lambda sound, settings, switch, count=None: ("open notepad", language))
     for gemini in (FakeGemini(ProviderError("limit")), FakeGemini(ValueError("not JSON")), None):
-        heard = voice.understand(LOUD, SETTINGS, StopSwitch(), gemini, counted.append)
+        heard = voice.understand(LOUD, SETTINGS, StopSwitch(), gemini)
         assert (heard.command, heard.clear) == ("open notepad", clear)
-    assert counted == ["Groq voice"] * 3
 
 
 @pytest.mark.parametrize("clear,choice,runs", [(True, "wait", True), (True, "Cancel", False), (True, "Edit", False),
@@ -241,7 +239,7 @@ def test_hold_speak_and_run(backflip, monkeypatch, clear, choice, runs):
 def test_open_microphone_ignores_other_talk(monkeypatch):
     for answer, mine in (({**MIXED, "for_me": True}, True), ({**MIXED, "for_me": False}, False), (MIXED, False)):
         assert voice.understand(LOUD, SETTINGS, StopSwitch(), FakeGemini(answer), live=True).for_me is mine
-    monkeypatch.setattr(voice, "to_text", lambda sound, settings, switch: ("open notepad", "english"))
+    monkeypatch.setattr(voice, "to_text", lambda sound, settings, switch, count=None: ("open notepad", "english"))
     assert not voice.understand(LOUD, SETTINGS, StopSwitch(), None, live=True).clear  # Whisper cannot tell
 
 

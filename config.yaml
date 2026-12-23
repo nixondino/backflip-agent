@@ -7,6 +7,14 @@ hotkeys:
 ai:
   providers: [gemini, groq]   # the second is the backup
   max_steps: 25
+  # Free requests a day, to show what is left. Gemini's are about right and are corrected when Google
+  # names the real limit. Groq tells the real numbers after the first request.
+  daily_limits:
+    gemini-3.5-flash-lite: 500
+    gemini-3.1-flash-lite: 500
+    qwen/qwen3.8-27b: 100
+    whisper-large-v3: 100
+    openai/gpt-oss-20b: 100
   gemini:
     # Tried in order. The next one is used when a free limit runs out.
     # Flash-Lite allows about 500 free requests a day. The smarter gemini-3.8-flash allows only about 20.

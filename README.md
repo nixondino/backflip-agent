@@ -25,6 +25,8 @@ Backflip shrinks to the taskbar while it works and comes back with the result. `
 
 While it works, Backflip sends Google (or Groq, when Gemini's free limit runs out) your command, a picture of the active window, its title and the names of its buttons. On the free tier, Google may use that to improve its products. Apps on the blocked list are never captured. The microphone is only on while you hold the keys or while **Listen** is on. Your PC waits for speech by itself, and then the recording of what was said goes to Google to be understood, or to Groq as the backup. With **Listen** on, that includes other people talking nearby. Talk that is not a command is ignored and not written down. To send recordings only to Groq, set `voice: engine` to `groq` in `config.yaml`.
 
+The two lines under the title show how many free AI requests are left. Groq reports its own numbers, so they are exact after the first request. Google does not report them, so the Gemini numbers say "about": Backflip counts its own requests and takes them off the limits in `config.yaml` (`daily_limits`). Requests from other programs that use the same key are not counted. Your real Gemini limits are at https://aistudio.google.com/rate-limit.
+
 ### Chats and files
 
 For a chat it always does the same thing: it finds the person in the list of chats, checks the name at the top, types, and asks you. "My own chat" is the one marked "(You)". It asks before it sends anything, and shows you the message and the file first. It finds files by name in the folders listed under `files` in `config.yaml`. Only matching file names go to the AI while it searches, and names that look secret, such as `.env` or anything with "password", are skipped.

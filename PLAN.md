@@ -125,7 +125,7 @@ Backflip agent/
     ui.py              # app window, active pop-up, confirm popup
     overlay.py         # drawing on the screen
     agent.py           # LangGraph loop
-    usage.py           # daily request counts
+    usage.py           # free requests left today, per model
     memory.py          # Obsidian notes
     research.py        # web search
     files.py           # finds files to send

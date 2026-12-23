@@ -29,7 +29,7 @@ class Backflip:
         self.switch = StopSwitch()
         self.blocklist = Blocklist(self.config)
         self.worker = None
-        self.usage = Usage()
+        self.usage = Usage(self.config)
         self.provider = None  # made on the first command, then kept
         self.memory, self.lessons = Memory(), Lessons()
         self.studies = set()  # the stop switches of searches running in the background

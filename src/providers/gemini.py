@@ -13,21 +13,22 @@ log = logging.getLogger("backflip")
 
 
 def _quota(answer):
-    """Reads a "too many requests" answer: (is it the daily limit, seconds to wait)."""
-    daily, wait = False, 20.0
+    """Reads a "too many requests" answer: (is it the daily limit, seconds to wait, the limit)."""
+    daily, wait, limit = False, 20.0, None
     for detail in answer.get("error", {}).get("details", []):
         for violation in detail.get("violations", []):
-            daily |= "PerDay" in violation.get("quotaId", "")
+            if "PerDay" in violation.get("quotaId", ""):
+                daily, limit = True, violation.get("quotaValue")
         delay = re.fullmatch(r"([\d.]+)s", detail.get("retryDelay", ""))
         if delay:
             wait = float(delay[1])
-    return daily, wait
+    return daily, wait, limit
 
 
 class Gemini(Provider):
     name = "Gemini"
 
-    def __init__(self, models, count=lambda name: None, post=post):
+    def __init__(self, models, count=lambda *said, **more: None, post=post):
         self.key = os.getenv("GEMINI_API_KEY", "").strip()
         if not self.key:
             raise ProviderError("There is no Gemini key in the .env file yet.")
@@ -59,7 +60,7 @@ class Gemini(Provider):
             if model in self._used_up:
                 continue
             for last_try in (False, True):
-                self.count(self.name)
+                self.count(model)
                 status, answer, _ = post_patiently(
                     lambda: self._post(URL.format(model), body, {"x-goog-api-key": self.key}), switch)
                 if status == 200:
@@ -71,9 +72,10 @@ class Gemini(Provider):
                 if status in (401, 403) or "API key" in message:
                     raise ProviderError("Google did not accept the Gemini key. Check it in the .env file.")
                 if status == 429:
-                    daily, wait = _quota(answer)
+                    daily, wait, limit = _quota(answer)
                     if daily:
                         self._used_up.add(model)
+                        self.count(model, limit=limit, used_up=True)
                     else:
                         problem = "Gemini is getting too many requests."
                         if wait <= 15 and not last_try:

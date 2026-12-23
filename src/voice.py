@@ -164,17 +164,17 @@ def _upload(url, fields, wav, key):
         "Content-Type": kind, "Authorization": f"Bearer {key}", "User-Agent": "backflip-agent"})
     try:
         with urllib.request.urlopen(request, timeout=60) as response:
-            return response.status, json.load(response)
+            return response.status, json.load(response), response.headers
     except urllib.error.HTTPError as error:
         try:
-            return error.code, json.load(error)
+            return error.code, json.load(error), error.headers
         except ValueError:
-            return error.code, {}
+            return error.code, {}, error.headers
     except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
         raise Unavailable("I couldn't reach Groq to understand the speech. Check the internet connection.") from error
 
 
-def understand(sound, settings, switch, gemini=None, count=lambda name: None, live=False):
+def understand(sound, settings, switch, gemini=None, count=lambda *said, **more: None, live=False):
     """Returns what was said as a Heard. live means that the microphone stays on."""
     if gemini and settings["engine"] == "gemini":
         try:
@@ -185,13 +185,12 @@ def understand(sound, settings, switch, gemini=None, count=lambda name: None, li
                          not live or answer.get("for_me") is True)
         except (ProviderError, ValueError) as error:
             log.warning("voice: gemini could not listen, using groq: %s", error)
-    count("Groq voice")
-    text, language = to_text(sound, settings, switch)
+    text, language = to_text(sound, settings, switch, count=count)
     # This model cannot tell who is being spoken to, so with an open microphone the owner has to press Run.
     return Heard(text, text, language in ("en", "english") and not live)
 
 
-def to_text(sound, settings, switch, upload=_upload):
+def to_text(sound, settings, switch, upload=_upload, count=lambda *said, **more: None):
     """Groq's speech model. Returns (text, language)."""
     key = os.getenv("GROQ_API_KEY", "").strip()
     if not key:
@@ -201,13 +200,14 @@ def to_text(sound, settings, switch, upload=_upload):
     if len(languages) == 1:
         fields["language"] = languages[0]
     wav = _to_wav(sound)
-    status, answer = post_patiently(lambda: upload(URL, fields, wav, key), switch)
+    status, answer, headers = post_patiently(lambda: upload(URL, fields, wav, key), switch)
     heard = str(answer.get("language", "")).lower()
     if status == 200 and len(languages) > 1 and heard and not any(heard in (c, NAMES.get(c)) for c in languages):
         # Short commands can be mistaken for a similar language, such as Malayalam for Tamil.
         fields["language"] = next((c for c in languages if c != "en"), languages[0])
         log.info("voice: heard %s, so trying again as %s", heard, fields["language"])
-        status, answer = post_patiently(lambda: upload(URL, fields, wav, key), switch)
+        status, answer, headers = post_patiently(lambda: upload(URL, fields, wav, key), switch)
+    count(settings["model"], headers=headers)
     if status == 200:
         log.info("voice: language %s", answer.get("language"))
         language = str(answer.get("language") or fields.get("language", "")).lower()

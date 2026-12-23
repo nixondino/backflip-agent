@@ -43,10 +43,10 @@ class App:
             anchor="w", padx=20, pady=(16, 0))
         line = tk.Frame(root, bg=BG)
         line.pack(fill="x", padx=20)
-        self.note = tk.Label(line, bg=BG, fg=MUTED, font=(FONT, 9))
-        self.note.pack(side="right")
         self.status = tk.Label(line, text="Ready", bg=BG, fg=MUTED, font=(FONT, 10), anchor="w")
         self.status.pack(side="left", fill="x", expand=True)
+        self.note = tk.Label(root, bg=BG, fg=MUTED, font=(FONT, 9), anchor="w", justify="left")
+        self.note.pack(fill="x", padx=20)
 
         # The bottom rows are packed first so that a small window never hides them.
         tests = tk.Frame(root, bg=BG)
@@ -173,7 +173,7 @@ class App:
         return answer[0]
 
     def set_note(self, text):
-        """Small text at the top right."""
+        """Small text under the title."""
         self.run_on_ui(lambda: self.note.configure(text=text))
 
     def bring_back(self):

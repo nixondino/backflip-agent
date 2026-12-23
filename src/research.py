@@ -18,7 +18,7 @@ SCHEMA = {"type": "object", "properties": {"answer": {"type": "string"}}, "requi
 
 
 class Researcher:
-    def __init__(self, settings, provider, memory, count=lambda name: None, post=post):
+    def __init__(self, settings, provider, memory, count=lambda *said, **more: None, post=post):
         self.settings, self.provider, self.memory = settings, provider, memory
         self.count, self._post = count, post
 
@@ -50,9 +50,9 @@ class Researcher:
                          {"role": "user", "content": question}],
             "tools": [{"type": "browser_search"}], "tool_choice": "required", "max_completion_tokens": 2048,
         }
-        self.count("Groq search")
-        status, answer, _ = post_patiently(
+        status, answer, headers = post_patiently(
             lambda: self._post(URL, body, {"Authorization": f"Bearer {key}"}), switch)
+        self.count(self.settings["model"], headers=headers)
         if status != 200:
             raise ProviderError(f"error {status}: {answer.get('error', {}).get('message', '')[:300]}")
         message = answer["choices"][0]["message"]

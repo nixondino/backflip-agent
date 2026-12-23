@@ -28,7 +28,7 @@ def strict(schema):
 class Groq(Provider):
     name = "Groq"
 
-    def __init__(self, models, count=lambda name: None, post=post):
+    def __init__(self, models, count=lambda *said, **more: None, post=post):
         self.key = os.getenv("GROQ_API_KEY", "").strip()
         if not self.key:
             raise ProviderError("There is no Groq key in the .env file yet.")
@@ -55,9 +55,10 @@ class Groq(Provider):
             }
             waited = False
             for _ in range(3):
-                self.count(self.name)
+                self.count(model)
                 status, answer, headers = post_patiently(
                     lambda: self._post(URL, body, {"Authorization": f"Bearer {self.key}"}), switch)
+                self.count(model, headers=headers)
                 if status == 200:
                     log.info("groq: %s used %s tokens", model, answer.get("usage", {}).get("total_tokens"))
                     result = json.loads(answer["choices"][0]["message"]["content"] or "")

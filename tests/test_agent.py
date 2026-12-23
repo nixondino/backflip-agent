@@ -3,6 +3,7 @@ import http.server
 import json
 import threading
 from dataclasses import replace
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -16,7 +17,7 @@ from src.controls import Control
 from src.providers import ProviderError, base, gemini, groq, make_provider
 from src.screen import looks_same
 from src.safety import Stopped, StopSwitch
-from src.usage import Usage
+from src.usage import Usage, _pacific
 from src.windows import WindowInfo
 
 DONE = {"reason": "Finished", "action": "done", "summary": "All done", "risk": "low"}
@@ -449,14 +450,54 @@ def test_backup_without_a_key_is_skipped(monkeypatch):
     assert [p.name for p in make_provider(load_config()).providers] == ["Gemini", "Groq"]
 
 
-def test_usage_counts(tmp_path):
-    usage = Usage(tmp_path / "usage.json")
-    assert usage.text() == "AI requests today: 0"
-    usage.count("Gemini")
-    usage.count("Gemini")
-    assert Usage(tmp_path / "usage.json").text() == "AI requests today: Gemini 2"
-    usage.path.write_text('{"day": "2020-01-01", "counts": {"Gemini": 9}}')
-    assert usage.text() == "AI requests today: 0"
+PRO, LITE = "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"
+
+
+def test_what_is_left_of_the_free_limits(tmp_path):
+    clock = [datetime(2026, 12, 23, 12, tzinfo=timezone.utc).timestamp()]
+    usage = Usage(load_config(), tmp_path / "usage.json", lambda: clock[0])
+    assert usage.left(PRO) == (500, True)
+    assert "Gemini 3.5: about 500" in usage.text() and "search: about 100" in usage.text()
+    for _ in range(3):
+        usage.count(PRO)
+    assert usage.left(PRO) == (497, True) and usage.left(LITE) == (500, True)
+    usage.count(PRO, limit="20", used_up=True)
+    assert usage.left(PRO) == (0, False) and "Gemini 3.5: 0  " in usage.text()
+    clock[0] += 19 * 3600  # 7:00 the next morning in London is still 23:00 in California
+    assert usage.left(PRO) == (0, False)
+    clock[0] += 3600
+    assert usage.left(PRO) == (500, True)
+
+
+def test_groq_says_what_is_left(tmp_path):
+    clock = [1_800_000_000.0]
+    usage = Usage(load_config(), tmp_path / "usage.json", lambda: clock[0])
+    usage.count("whisper-large-v3")
+    assert usage.left("whisper-large-v3") == (100, True)
+    usage.count("whisper-large-v3", headers={"x-ratelimit-remaining-requests": "1997", "x-ratelimit-reset-requests": "2m10.5s",
+                                             "x-ratelimit-limit-requests": "2000"})
+    assert usage.left("whisper-large-v3") == (1997, False) and "voice: 1997" in usage.text()
+    clock[0] += 131
+    assert usage.left("whisper-large-v3") == (2000, False)
+    usage.count("whisper-large-v3", headers={})  # an answer without the numbers changes nothing
+    assert usage.left("whisper-large-v3") == (2000, False)
+
+
+@pytest.mark.parametrize("when,hour", [((2026, 3, 8, 9, 59), 1), ((2026, 3, 8, 10, 0), 3), ((2026, 7, 1, 7, 0), 0),
+                                       ((2026, 11, 1, 8, 59), 1), ((2026, 11, 1, 9, 0), 1), ((2026, 12, 1, 8, 0), 0)])
+def test_california_time(when, hour):
+    assert _pacific(datetime(*when, tzinfo=timezone.utc).timestamp()).hour == hour
+
+
+def test_providers_report_their_limits(monkeypatch):
+    said = []
+    refusal = {"error": {"message": "quota", "details": [{"violations": [
+        {"quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier", "quotaValue": "500"}]}]}}
+    answers = [(429, refusal, {}), (200, {"candidates": [{"content": {"parts": [{"text": "{}"}]}}]}, {})]
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    gemini.Gemini([PRO, LITE], lambda *a, **k: said.append((a, k)), lambda *a: answers.pop(0)).decide("s", "t", None, {}, StopSwitch())
+    assert said == [((PRO,), {}), ((PRO,), {"limit": "500", "used_up": True}), ((LITE,), {})]
+
 
 
 def test_lessons_are_kept_apart_from_notes():
