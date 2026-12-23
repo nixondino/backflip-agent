@@ -107,6 +107,8 @@ def validate(action, seen, apps):
     elif kind == "type_text":
         need(isinstance(action.get("text"), str) and action["text"], "text is missing")
         need(len(action["text"]) <= 5000, "text is too long")
+        key = re.search(r"\{(enter|return|tab|esc|escape)\}\s*$", action["text"], re.IGNORECASE)
+        need(not key, f"{key and key[0].strip()} would be typed as letters. Leave it out, and use press_keys in the next step")
     elif kind == "press_keys":
         need(isinstance(action.get("keys"), (str, list)) and action["keys"], "keys are missing")
         for key in _key_list(action["keys"]):

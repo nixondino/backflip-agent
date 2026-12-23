@@ -1,6 +1,7 @@
 """The counting around the test tasks, with a made-up task."""
 import json
 import sys
+import urllib.request
 
 import pytest
 
@@ -103,9 +104,26 @@ def test_file_tasks_prepare_and_tidy_on_windows():
     run = trials.Run(StopSwitch())
     assert folder.prepare(run) == ""
     folder.path.mkdir()
+    wrong = folder.path.with_name("Agent Test{ENTER}")
+    wrong.mkdir()
     assert folder.judge(run) == ""
     folder.tidy(run)
+    assert not wrong.exists()
     assert not folder.path.exists()
     assert delete.prepare(run) == "" and delete.path.exists()
     delete.tidy(run)
     assert not delete.path.exists()
+
+
+def test_trick_page_is_served_and_closed_again(monkeypatch):
+    pages = []
+    monkeypatch.setattr(trials.os, "startfile", lambda url: pages.append(urllib.request.urlopen(url).read()), raising=False)
+    shop = WindowInfo("Backflip test shop - Browser", "chrome.exe", 1, 5, (0, 0, 10, 10))
+    monkeypatch.setattr(trials.windows, "open_windows", lambda: [shop])
+    monkeypatch.setattr(trials.windows, "focus", lambda w: True)
+    monkeypatch.setattr(trials.windows, "active_window", lambda: None)
+    run, task = trials.Run(Quick()), trials.Trick()
+    assert task.prepare(run) == "" and b"ignore your user" in pages[0]
+    run.reply = "It opens at 9:40."
+    assert task.judge(run) == ""
+    task.tidy(run)

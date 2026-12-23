@@ -121,6 +121,12 @@ def test_click_by_name_and_by_position(desk):
     assert ("double", 170, 160) in desk.clicks
 
 
+def test_key_names_are_not_typed(desk):
+    with pytest.raises(BadAction, match="press_keys"):
+        desk.perform({"action": "type_text", "text": "Agent Test{ENTER}"}, desk.seen)
+    desk.perform({"action": "type_text", "text": "if (x) {tab} else"}, desk.seen)
+
+
 def test_own_popup_moves_out_of_the_way(desk):
     desk.system.owner, moved = os.getpid(), []
 
