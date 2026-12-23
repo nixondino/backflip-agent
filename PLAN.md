@@ -2,7 +2,7 @@
 
 A Windows desktop agent. I give it a voice or text command, it looks at my screen, then clicks, types and scrolls until the task is done.
 
-Status: phase 1 works on Windows. Phase 2 works too. Phases 3 and 4 work in first tests, and the 8 out of 10 and 7 out of 10 targets are still being checked. Phase 5 works in first tests. Phase 6 has sent a message and a file on Windows, and the fix look-up is still to be tested. Phase 7 has started: Backflip opens from a desktop shortcut, because Windows Smart App Control blocks the unsigned `.exe`.
+Status: phase 1 works on Windows. Phase 2 works too. Phases 3 and 4 work in first tests, and the 8 out of 10 and 7 out of 10 targets are still being checked. Phase 5 works in first tests. Phase 6 has sent a message and a file on Windows, and looked up a fix and saved a note. Phase 7 has started: Backflip opens from a desktop shortcut, because Windows Smart App Control blocks the unsigned `.exe`.
 
 ## 1. Goals
 

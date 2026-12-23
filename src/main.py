@@ -149,7 +149,8 @@ class Backflip:
         found = start_menu() if self.config["use_start_menu"] else {}
         return {**found, **self.config["apps"]}
 
-    def _work_on(self, goal):
+    def _work_on(self, goal, trial=None):
+        """Does what the user asked. In a test run, the trial answers the questions instead of the user."""
         self.app.set_active("Getting ready  ·  Ctrl+Alt+Q stops")
         from .actions import Hands
         from .agent import Agent
@@ -167,8 +168,9 @@ class Backflip:
             drawings.append(what)
             self.app.draw(*what)
 
-        hands = Hands(self.switch, self.blocklist, self.app.ask, self._apps(), draw=draw)
-        agent = Agent(hands, self.provider, self.app.ask_text, show, self.config["ai"]["max_steps"], self)
+        asker = trial or self.app
+        hands = Hands(self.switch, self.blocklist, asker.ask, self._apps(), draw=draw)
+        agent = Agent(hands, self.provider, asker.ask_text, show, self.config["ai"]["max_steps"], self)
         window = active_window()
         in_the_way = not window or window.pid == os.getpid()
         if in_the_way:
@@ -186,7 +188,7 @@ class Backflip:
                 self.app.show_reply(reply)
             return f"Backflip: {reply}"
         finally:
-            if in_the_way and not drawings:  # our window would cover what was marked
+            if in_the_way and not drawings and not trial:  # our window would cover what was marked
                 self.app.bring_back()
             self.app.set_note(self.usage.text())
 
@@ -200,6 +202,8 @@ class Backflip:
             self.start_task("Practising in Notepad", self._test_control)
         elif name == "groq":
             self.start_task("Testing the Groq backup", self._test_groq)
+        elif name == "tasks":
+            self.start_task("Testing", self._test_tasks)
         elif name == "block":
             self.start_task("Checking the active window", self._test_block)
 
@@ -213,6 +217,18 @@ class Backflip:
         except (BadAction, Refused) as error:
             self.log.info("practice: refused: %s", error)
             self.app.say(f"Stopped early: {error}.")
+
+    def _test_tasks(self):
+        from . import trials
+        self.app.say("I will repeat the test tasks for a while. Please leave the mouse and keyboard alone. "
+                     "Ctrl+Alt+Q stops, and pressing the button again goes on from there. I answer No to every "
+                     "question myself, so nothing is sent or deleted.")
+        self.app.minimise()
+        try:
+            return trials.run_all(self._work_on, self.switch, self.app.say)
+        finally:
+            self.app.say(trials.summary(trials.load()))
+            self.app.bring_back()
 
     def _test_groq(self):
         from PIL import Image

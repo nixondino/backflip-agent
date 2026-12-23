@@ -42,6 +42,7 @@ It searches the web through Groq, and saves each answer as a note in the `vault`
 | Click **Test confirm**, then answer | Your answer appears in the window. Escape means No |
 | Click **Test blocklist**, then click another window within 4 seconds | It says whether that app is blocked |
 | Click **Test control**, then leave the mouse alone | It opens an empty note in Notepad, types a line and opens menus |
+| Click **Test tasks**, then leave the PC alone | It repeats six test tasks up to 10 times each and counts how many worked. It answers No to every question itself. `Ctrl+Alt+Q` stops, and the button goes on from there later |
 | Click **Test Groq** | It sends a plain blue picture to Groq and says whether the backup works |
 
 A pop-up at the top of the screen shows whenever the agent is active.

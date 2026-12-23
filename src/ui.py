@@ -52,7 +52,8 @@ class App:
         tests = tk.Frame(root, bg=BG)
         tests.pack(side="bottom", fill="x", padx=20, pady=(6, 16))
         for name, label in (("stop", "Test stop key"), ("confirm", "Test confirm"),
-                            ("block", "Test blocklist"), ("control", "Test control"), ("groq", "Test Groq")):
+                            ("block", "Test blocklist"), ("control", "Test control"), ("groq", "Test Groq"),
+                            ("tasks", "Test tasks")):
             _button(tests, label, lambda n=name: on_test(n)).pack(side="left", padx=(0, 8))
 
         row = tk.Frame(root, bg=BG)
