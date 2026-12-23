@@ -3,7 +3,7 @@ import pytest
 
 pytest.importorskip("pyautogui", exc_type=Exception)
 from src import chats
-from src.actions import CannotDo, Hands, Observation, Refused
+from src.actions import BadAction, CannotDo, Hands, Observation, Refused
 from src.config import load_config
 from src.controls import Control
 from src.safety import Blocklist, StopSwitch, match_chat
@@ -266,3 +266,52 @@ def test_typing_in_a_search_box_is_pointed_out(use):
 ])
 def test_match(who, name, score):
     assert match_chat(who, name) == score
+
+
+def test_nothing_is_sent_twice(use, monkeypatch, tmp_path):
+    app = FakeApp("Asha", "Ravi")
+    hands = use(app, "send hello to Asha and Ravi")
+    again = {"action": "send_message", "name": "Asha", "text": "hello"}
+    hands.guide(again, None)
+    hands.perform(again, None)
+    with pytest.raises(Refused, match="already sent"):
+        hands.guide(again, None)
+    with pytest.raises(Refused, match="already sent"):
+        hands.guide({"action": "type_text", "text": "hello"}, Observation(WINDOW))
+    hands.guide({**again, "name": "Ravi"}, None)
+    hands.goal = "send hello to Asha twice"
+    hands.guide(again, None)
+
+    path = tmp_path / "plan.md"
+    path.write_text("x")
+    hands.goal = "send plan.md to Asha"
+    monkeypatch.setattr("src.files.copy_file", lambda p: setattr(app, "file", p.name))
+    hands.send_file(path, "Asha")
+    with pytest.raises(Refused, match="already sent"):
+        hands.send_file(path, "Asha")
+    assert len(app.sent) == 2
+
+
+def test_working_in_a_chat_by_hand_is_redirected_once(use):
+    hands = use(FakeApp("Asha"), "write hello to Asha but do not send it")
+    typing = {"action": "type_text", "text": "hello"}
+    with pytest.raises(Refused, match="use send_message"):
+        hands.guide(typing, Observation(WINDOW))
+    hands.guide(typing, Observation(WINDOW))
+    seen = Observation(WINDOW, [Control(1, "Button", "Attach", (0, 0, 9, 9))])
+    with pytest.raises(Refused, match="send_file"):
+        hands.guide({"action": "click", "control_id": 1}, seen)
+    hands.guide({"action": "click", "control_id": 1}, seen)
+
+
+def test_the_app_is_not_a_person(use):
+    with pytest.raises(BadAction, match="not the app"):
+        use(FakeApp("Asha"), "send hello to my own chat").do(action="send_message", name="WhatsApp", text="hello")
+
+
+def test_a_button_named_in_the_reason_is_the_right_one(use):
+    hands, opening = use(FakeApp("Asha"), "send plan.md"), Control(9, "Button", "Open", (0, 0, 9, 9))
+    hands._meant({"reason": "The file is already selected, so I will click Open to attach it."}, opening)
+    hands._meant({"reason": "The file is selected, so I will click the 'Open' button to attach it."}, opening)
+    with pytest.raises(Refused):
+        hands._meant({"reason": "Click on Asha in the list"}, Control(3, "Button", "Voice call", (0, 0, 9, 9)))

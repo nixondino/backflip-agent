@@ -4,6 +4,7 @@ import math
 import os
 import re
 import subprocess
+import time
 from collections import deque
 from dataclasses import dataclass, field
 
@@ -22,6 +23,7 @@ CLICKS = ("click", "double_click", "right_click")
 BROWSERS = ("chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe")
 CHAT_APPS = ("whatsapp", "telegram", "discord", "signal", "messenger", "teams", "slack")  # the first is the usual one
 SHAPES = ("circle", "box", "arrow")
+AGAIN = re.compile(r"\b(twice|again|times|two|three|four|five|\d+ ?x)\b", re.IGNORECASE)  # the owner wants it more than once
 
 
 class BadAction(Exception):
@@ -124,6 +126,7 @@ def validate(action, seen, apps):
     elif kind in ("open_chat", "send_message"):
         need(isinstance(action.get("name"), str) and action["name"].strip(), "name is missing: who is the chat with?")
         need(len(action["name"]) <= 60, "name is too long")
+        need(action["name"].strip().lower() not in CHAT_APPS, "name must be who the chat is with, not the app")
         if kind == "send_message":
             need(isinstance(action.get("text"), str) and action["text"].strip(),
                  "send_message also needs text: the words of the message")
@@ -132,6 +135,8 @@ def validate(action, seen, apps):
         need(isinstance(action.get("name"), str) and action["name"].strip(), "name is missing")
     elif kind in ("attach_file", "send_file"):
         need(kind == "attach_file" or str(action.get("name") or "").strip(), "name is missing: who is the chat with?")
+        need(str(action.get("name") or "").strip().lower() not in CHAT_APPS or kind == "attach_file",
+             "name must be who the chat is with, not the app")
         need(isinstance(action.get("file_id"), int), "file_id is missing. Use find_file first")
     elif kind in ("look_up", "study"):
         need(isinstance(action.get("query"), str) and action["query"].strip(), "query is missing")
@@ -189,6 +194,7 @@ class Hands:
         self.goal, self.doubted = "", set()  # what the owner asked for, and chats that did not match it
         self.opened = ""  # the chat that open_chat found for the owner
         self.draft, self.attached = "", []  # what the agent has put in a chat but not sent
+        self.sent, self.sent_to = [], []  # messages that left the box, and (who, what) of finished sends
         self._keyboard, self._mouse = keyboard.Controller(), mouse.Controller()
 
     # ---- used by chats.py ----
@@ -225,6 +231,27 @@ class Hands:
             seen.image = screen.capture(window.rect)
         return seen
 
+    def guide(self, action, seen):
+        """Stops the model from sending the same thing twice, and points it to the fixed
+        steps in chats.py when it tries to work in a chat by hand."""
+        kind, who = action["action"], str(action.get("name") or "").strip().lower()
+        text = str(action.get("text") or "").strip()
+        in_chat = (seen and self.blocklist.is_chat(seen.window) and seen.window.process.lower() not in BROWSERS)
+        by_hand = in_chat and kind == "type_text" and not _is_search(self.eyes.focused_box())
+        if not AGAIN.search(self.goal):
+            by_others = [what for _, what in self.sent_to]
+            if (kind == "send_message" and ((who, text) in self.sent_to or text in self.sent and text not in by_others)
+                    or by_hand and text in self.sent):
+                raise Refused("This message was already sent, and it is not sent twice. If nothing else is left, use done")
+        if by_hand and "by hand" not in self.doubted:
+            self.doubted.add("by hand")
+            raise Refused("To send a message, use send_message with name and text. Only type here yourself if the "
+                          "owner wants the text written but not sent")
+        target = seen.control(action.get("control_id")) if in_chat and kind in CLICKS else None
+        if target and re.search(r"\battach\b", target.name, re.IGNORECASE) and "attach" not in self.doubted:
+            self.doubted.add("attach")
+            raise Refused("To send a file, use find_file and then send_file with name and file_id. It does the rest")
+
     def perform(self, action, seen):
         """Checks one action, then does it. Returns anything worth telling the model."""
         self.switch.check()
@@ -245,7 +272,10 @@ class Hands:
             window = self._chat_app()
             if kind == "open_chat":
                 return chats.open_chat(self, window, action["name"].strip())
-            return chats.send_message(self, window, action["name"].strip(), action["text"].strip())
+            note = chats.send_message(self, window, action["name"].strip(), action["text"].strip())
+            if "left the box" in note:
+                self.sent_to.append((action["name"].strip().lower(), action["text"].strip()))
+            return note
         if not seen or not seen.window:
             raise Refused("There is no window I can use")
         window = self._same_window(seen)
@@ -297,6 +327,8 @@ class Hands:
         if gone is False and meant_to_send:
             raise Refused("The message is still in the box, so it was not sent")
         if gone or (gone is None and meant_to_send):
+            if gone and self.draft:
+                self.sent.append(self.draft.strip())
             self.draft, self.attached = "", []
         if gone:
             return "The message left the box."
@@ -307,6 +339,8 @@ class Hands:
         button instead of a person. So it also has to say what it means to click."""
         wanted = action.get("target") or action.get("reason") or ""
         if is_own_chat(target.name) and re.search(r"\b(my|your|own|yourself|myself)\b", wanted, re.IGNORECASE):
+            return
+        if target.name and re.search(rf"\b(click|press|choose)( on)?( the)? ['\"]?{re.escape(target.name)}\b", wanted, re.I):
             return
         if target.name and target.kind != "Edit" and not shares_a_word(wanted, target.name) and not (
                 _words(wanted) & _words(target.name) - {"chat", "chats", "the", "to", "a", "open", "click", "on", "and"}):
@@ -353,7 +387,11 @@ class Hands:
         self.switch.check()
         if not path.is_file():
             raise Refused("That file is not there any more")
-        return chats.send_file(self, self._chat_app(), who, path)
+        if (who.lower(), str(path)) in self.sent_to and not AGAIN.search(self.goal):
+            raise Refused("This file was already sent, and it is not sent twice. If nothing else is left, use done")
+        note = chats.send_file(self, self._chat_app(), who, path)
+        self.sent_to.append((who.lower(), str(path)))
+        return note
 
     def paste_file(self, path, window):
         try:
@@ -566,7 +604,11 @@ class Hands:
         if math.dist(pyautogui.position(), point) > 5:
             raise Refused("The mouse was moved away, so I did not click")
         button = mouse.Button.right if kind == "right_click" else mouse.Button.left
-        self._mouse.click(button, 2 if kind == "double_click" else 1)
+        for _ in range(2 if kind == "double_click" else 1):
+            self.switch.sleep(0.05)
+            self._mouse.press(button)
+            time.sleep(0.06)  # Roblox Studio misses a click that is too short
+            self._mouse.release(button)
 
     def _type(self, text, seen):
         in_chat = self.blocklist.is_chat(seen.window)

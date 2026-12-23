@@ -49,6 +49,9 @@ class FakeHands:
     def focus(self, window):
         self.focused.append(window.title)
 
+    def guide(self, action, seen):
+        pass
+
     def perform(self, action, seen):
         if self.error:
             raise self.error

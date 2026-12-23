@@ -265,6 +265,7 @@ class Agent:
             self.tools.study(action["query"])
             return {"reply": "I'm looking that up. I'll show you the answer when I have it."}
         try:
+            self.hands.guide(action, state["seen"])
             if kind == "find_file":
                 self.files = self.tools.find_file(action["name"])
                 names = "; ".join(f"{i}. {p.name} (in {p.parent.name})" for i, p in enumerate(self.files, 1))
