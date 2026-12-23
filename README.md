@@ -13,7 +13,7 @@ A Windows desktop agent. You will give it a voice or text command, and it will l
 
 If Backflip says something is missing after an update, open it once with `start.bat`, which installs new libraries.
 
-`build.bat` is optional. It makes a `Backflip.exe` in this folder. The program is not signed, so antivirus software may block it. Leave your antivirus on and use the shortcut instead.
+`build.bat` is optional. It makes a `Backflip.exe` in this folder. The program is not signed, so Windows Smart App Control may block it. Leave that protection on and use the shortcut instead.
 
 API keys go in the `.env` file that `setup.bat` creates. Open it with Notepad and paste each key after its `=`. Never share or commit that file.
 
