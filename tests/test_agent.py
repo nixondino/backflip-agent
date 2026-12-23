@@ -213,6 +213,23 @@ class FakeTools:
         self.studied.append(query)
 
 
+@pytest.mark.parametrize("goal,finishes,quick", [
+    ("make a folder called Trip", True, True), ("make a folder called Trip", False, False),
+    ("make a folder called Trip and open Notepad", True, False)])
+def test_a_direct_command_can_finish_at_once(goal, finishes, quick):
+    tools, ai, hands = FakeTools(), FakeAI(step("make_folder", name="Trip", finishes=finishes), DONE), FakeHands()
+    tools.command = lambda hands, action, path: "Checked: I made the folder Desktop/Trip."
+    reply = Agent(hands, ai, lambda q: "ok", lambda s: None, tools=tools).run(goal)
+    assert reply == ("I made the folder Desktop/Trip." if quick else "All done")
+
+
+def test_direct_commands_use_the_file_that_was_found(tmp_path):
+    tools, got = FakeTools([tmp_path / "a.txt"]), []
+    tools.command = lambda hands, action, path: got.append(path) or "Checked: I moved a.txt."
+    run_with(tools, FakeAI(step("find_file", name="a"), step("move", file_id=1, place="desktop", finishes=True)))
+    assert got == [tmp_path / "a.txt"]
+
+
 def test_answering_for_the_owner_ends_the_task():
     tools, asked = FakeTools(), []
     tools.reply_for_me = lambda hands, who, goal, lessons: asked.append((who, goal)) or "I stopped answering Asha."

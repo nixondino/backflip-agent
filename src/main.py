@@ -235,6 +235,10 @@ class Backflip:
         return Replies(hands, goal, draft, lambda question: self.ask_aloud(question, change=True), self.app.ask_text,
                        show, self.config["chats"]["reply_minutes"], lessons).run(who)
 
+    def command(self, hands, action, path):
+        from .commands import Commands
+        return Commands(self.config["files"]["folders"], self.config["blocked"]["title_words"]).run(hands, action, path)
+
     def _researcher(self):
         return Researcher(self.config["research"], self.provider, self.memory, self.usage.count)
 

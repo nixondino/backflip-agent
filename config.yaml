@@ -43,7 +43,7 @@ apps:
 # Also offer every app in the Start menu.
 use_start_menu: true
 
-# Where it may look for a file you ask it to send. It only sees file names.
+# Where it may look for files, and where it may make, rename, move, open and delete them. It only sees file names.
 files:
   folders: ["~/Desktop", "~/Documents", "~/Downloads", "~/Pictures", "~/Videos", "~/Music", "~/OneDrive"]
 

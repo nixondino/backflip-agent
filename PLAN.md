@@ -80,6 +80,10 @@ Confirm model names and limits in the official docs at build time, because they 
 | `find_file` | `name`. It returns file names only |
 | `send_file` | `name`, `file_id`. Fixed steps in code. It asks before sending |
 | `attach_file` | `file_id`. Only in a chat, and it does not send |
+| `make_folder` | `name`, `place`. Direct, without the mouse |
+| `rename`, `move`, `open_file`, `delete` | `file_id`, plus `name` or `place`. Direct, only in the folders in `config.yaml`. Nothing is replaced. `delete` asks and uses the Recycle Bin |
+| `open_website`, `search` | `url`, or `query` and `site`. It asks before a site I did not name |
+| `volume` | `level`, or `direction` |
 | `look_up`, `study` | `query`. `study` runs in the background |
 | `draw` | `control_id`, or `x` and `y`, plus `shape` and `text` |
 | `ask_user` | `question` |
@@ -93,6 +97,7 @@ Example:
 
 Rules:
 - Reject anything outside this list. The model can never run shell commands or code.
+- Use a direct command when one fits, and the cursor only when none does. They are a fixed list in code.
 - Prefer `control_id`. Use coordinates only when no control matches.
 - Coordinates use a 0-1000 scale and are converted to real pixels, allowing for Windows display scaling.
 
@@ -129,6 +134,7 @@ Backflip agent/
     usage.py           # free requests left today, per model
     memory.py          # Obsidian notes
     research.py        # web search
+    commands.py        # direct jobs: folders, files, websites, search, volume
     files.py           # finds files to send
     apps.py            # Start menu apps
     chats.py           # opens chats and sends messages

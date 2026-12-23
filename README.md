@@ -27,9 +27,15 @@ While it works, Backflip sends Google (or Groq, when Gemini's free limit runs ou
 
 The two lines under the title show how many free AI requests are left. Groq reports its own numbers, so they are exact after the first request. Google does not report them, so the Gemini numbers say "about": Backflip counts its own requests and takes them off the limits in `config.yaml` (`daily_limits`). Requests from other programs that use the same key are not counted. Your real Gemini limits are at https://aistudio.google.com/rate-limit.
 
+### Direct commands
+
+Some jobs are done straight away, without the mouse, which is much faster: making folders, renaming, moving, opening and deleting files or folders, opening a website, searching Google, Images, YouTube or Maps, and changing the volume. For everything else it uses the mouse and keyboard.
+
+It is a fixed list in `src/commands.py`, so the AI can't run commands of its own. Files are only touched inside the folders listed under `files` in `config.yaml`. It never replaces a file. Deleting asks first and uses the Recycle Bin. It only opens common file types such as documents, pictures and videos, never programs. It asks before opening a website that you did not name.
+
 ### Chats and files
 
-For a chat it always does the same thing: it finds the person in the list of chats, checks the name at the top, types, and asks you. "My own chat" is the one marked "(You)". It asks before it sends anything, and shows you the message and the file first. It finds files by name in the folders listed under `files` in `config.yaml`. Only matching file names go to the AI while it searches, and names that look secret, such as `.env` or anything with "password", are skipped.
+For a chat it always does the same thing: it finds the person in the list of chats, checks the name at the top, types, and asks you. "My own chat" is the one marked "(You)". It asks before it sends anything, and shows you the message and the file first. It finds files by name in the folders listed under `files` in `config.yaml`. Only matching file and folder names go to the AI while it searches, and names that look secret, such as `.env` or anything with "password", are skipped.
 
 ### Answering somebody for you
 

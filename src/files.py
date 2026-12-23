@@ -18,13 +18,13 @@ def is_secret(name):
 
 
 def find(name, folders, limit=8, seconds=6):
-    """Returns the files whose name holds every word that was asked for: exact names first, then the newest."""
+    """Returns the files and folders whose name holds every word that was asked for: exact names first, then the newest."""
     words = name.lower().replace(".", " ").replace("_", " ").replace("-", " ").split()
     found, seen, deadline = [], set(), time.monotonic() + seconds
     for folder in folders:
         for where, inside, names in os.walk(os.path.expandvars(os.path.expanduser(folder))):
             inside[:] = [d for d in inside if not d.startswith(".") and d.lower() not in SKIPPED_FOLDERS]
-            for file in names:
+            for file in names + inside:
                 path = Path(where) / file
                 if words and all(w in file.lower() for w in words) and not is_secret(file) and path not in seen:
                     seen.add(path)

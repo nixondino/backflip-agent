@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 import pyautogui
 from pynput import keyboard, mouse
 
-from . import chats, controls, files, screen, windows
+from . import chats, commands, controls, files, screen, windows
 from .safety import HARMLESS_IN_SETTINGS, MOVED, Stopped, is_calculator_clear, is_own_chat, is_settings, open_chat, review, sends, shares_a_word
 
 log = logging.getLogger("backflip")
@@ -140,6 +140,21 @@ def validate(action, seen, apps):
         need(isinstance(action.get("file_id"), int), "file_id is missing. Use find_file first")
     elif kind in ("look_up", "study"):
         need(isinstance(action.get("query"), str) and action["query"].strip(), "query is missing")
+    elif kind in commands.USES_FILE:
+        need(isinstance(action.get("file_id"), int), "file_id is missing. Use find_file first")
+        need(kind != "rename" or str(action.get("name") or "").strip(), "name is missing: the new name")
+        need(kind != "move" or str(action.get("place") or "").strip(), "place is missing: the folder to move it to")
+    elif kind == "make_folder":
+        need(isinstance(action.get("name"), str) and action["name"].strip(), "name is missing")
+        need(isinstance(action.get("place") or "", str), "place must be the name of a folder")
+    elif kind == "open_website":
+        need(isinstance(action.get("url"), str) and action["url"].strip(), "url is missing")
+    elif kind == "search":
+        need(isinstance(action.get("query"), str) and action["query"].strip(), "query is missing")
+        need((action.get("site") or "google") in commands.SITES, "Unknown site")
+    elif kind == "volume":
+        need(_number(action.get("level"), 0, 100) or action.get("level") is None and action.get("direction") in ("up", "down"),
+             "level must be from 0 to 100, or direction must be up or down")
     elif kind == "wait":
         need(_number(action.get("seconds"), 0, 10), "seconds must be from 0 to 10")
     elif kind == "ask_user":
@@ -435,8 +450,6 @@ class Hands:
         Windows often opens it behind the others, or adds a tab to a window that
         was already open, so look for both and bring it forward.
         """
-        old = {window.hwnd for window in self.system.open_windows()}
-        self.open_app(name)
         path = self.apps[name].lower()
 
         def belongs(window):
@@ -444,6 +457,12 @@ class Hands:
             return (process == os.path.basename(path) or name in window.title.lower()
                     or (path.startswith("http") and process in BROWSERS))
 
+        self.open_in_front(lambda: self.open_app(name), belongs, name)
+
+    def open_in_front(self, start, belongs, name):
+        """Starts something and waits until a window that belongs to it is the active one."""
+        old = {window.hwnd for window in self.system.open_windows()}
+        start()
         for turn in range(60):  # up to 15 seconds, because big apps are slow
             self.switch.sleep(0.25)
             current = self.system.open_windows()
