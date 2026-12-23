@@ -8,6 +8,7 @@ import threading
 import tkinter as tk
 
 from . import overlay
+from .config import ICON
 from .windows import float_over
 
 BG, PANEL, TEXT, MUTED = "#15171c", "#20242c", "#f2f4f8", "#9aa3b2"
@@ -31,6 +32,10 @@ class App:
 
         self.root = root = tk.Tk()
         root.title("Backflip")
+        try:
+            root.iconbitmap(default=str(ICON))
+        except tk.TclError:
+            pass  # only Windows can use this kind of icon
         root.configure(bg=BG)
         root.protocol("WM_DELETE_WINDOW", self.close)
 

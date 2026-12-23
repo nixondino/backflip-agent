@@ -1,0 +1,35 @@
+# Checks on a Windows machine that Backflip.exe can be made and opens. It uses no keys and publishes nothing.
+name: Windows app
+on:
+  push:
+    paths: ["src/**", "assets/**", "*.bat", "*.pyw", "requirements*.txt", ".github/workflows/build.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Set up like a new user, in a folder with a space
+        shell: cmd
+        run: |
+          robocopy . "D:\Backflip agent" /e /xd .git >nul
+          cd /d "D:\Backflip agent"
+          call setup.bat <nul
+          echo Y| call build.bat
+      - name: Open the app
+        shell: pwsh
+        run: |
+          cd "D:\Backflip agent"
+          $app = Start-Process .\Backflip.exe --check -PassThru
+          if (-not $app.WaitForExit(90000)) { $app.Kill(); echo "It did not close by itself." }
+          $link = [Environment]::GetFolderPath("Desktop") + "\Backflip.lnk"
+          "Shortcut: " + (New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath
+          Get-Content logs\backflip.log
+          "{0:N0} MB" -f ((Get-ChildItem app -Recurse | Measure-Object Length -Sum).Sum / 1MB)
+          if (-not (Select-String -Quiet "every part loaded" logs\backflip.log)) { exit 1 }

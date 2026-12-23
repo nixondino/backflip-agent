@@ -6,7 +6,8 @@ from .windows import ON_WINDOWS
 
 # These could run commands or remove things, so the agent is not offered them.
 LEFT_OUT = ("powershell", "command prompt", "terminal", "registry", "uninstall", "run", "git bash", "git cmd",
-            "administrative", "recovery", "idle", "python", "readme", "help", "website", "documentation", "manual")
+            "administrative", "recovery", "idle", "python", "readme", "help", "website", "documentation", "manual",
+            "backflip")
 
 
 def start_menu(folders=None):

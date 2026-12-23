@@ -45,6 +45,7 @@ if ON_WINDOWS:
         (user32.GetWindowLongW, ctypes.c_long, [w.HWND, ctypes.c_int]),
         (user32.SetWindowLongW, ctypes.c_long, [w.HWND, ctypes.c_int, ctypes.c_long]),
         (user32.SetWindowDisplayAffinity, w.BOOL, [w.HWND, w.DWORD]),
+        (kernel32.CreateMutexW, w.HANDLE, [ctypes.c_void_p, w.BOOL, w.LPCWSTR]),
         (kernel32.OpenProcess, w.HANDLE, [w.DWORD, w.BOOL, w.DWORD]),
         (kernel32.QueryFullProcessImageNameW, w.BOOL,
          [w.HANDLE, w.DWORD, w.LPWSTR, ctypes.POINTER(w.DWORD)]),
@@ -62,6 +63,26 @@ def set_dpi_aware():
         ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
     except (AttributeError, OSError):
         ctypes.windll.user32.SetProcessDPIAware()
+
+
+def set_app_id():
+    """Gives Backflip its own taskbar button and icon instead of Python's."""
+    if ON_WINDOWS:
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Backflip.Agent")
+
+
+def already_open():
+    """True if Backflip is running already. Brings that window forward."""
+    if not ON_WINDOWS:
+        return False
+    kernel32.CreateMutexW(None, False, "Local\\BackflipAgent")  # kept until this program ends
+    if ctypes.get_last_error() != 183:  # ERROR_ALREADY_EXISTS
+        return False
+    for window in open_windows():
+        if window.title == "Backflip" and window.process.lower() in ("backflip.exe", "pythonw.exe", "python.exe"):
+            focus(window)
+            break
+    return True
 
 
 def _pid(hwnd):

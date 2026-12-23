@@ -1,13 +1,17 @@
 """Loads config.yaml, the .env keys and the log file."""
 import logging
 import os
+import sys
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 import yaml
 from dotenv import load_dotenv
 
-ROOT = Path(__file__).resolve().parent.parent
+# As Backflip.exe, the settings, keys, logs and notes are in the folder the program is in.
+FROZEN = getattr(sys, "frozen", False)
+ROOT = Path(sys.executable if FROZEN else Path(__file__).resolve().parent).resolve().parent
+ICON = Path(getattr(sys, "_MEIPASS", ROOT)) / "assets" / "backflip.ico"
 
 
 def load_config(path=ROOT / "config.yaml"):

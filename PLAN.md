@@ -2,7 +2,7 @@
 
 A Windows desktop agent. I give it a voice or text command, it looks at my screen, then clicks, types and scrolls until the task is done.
 
-Status: phase 1 works on Windows. Phase 2 works too. Phases 3 and 4 work in first tests, and the 8 out of 10 and 7 out of 10 targets are still being checked. Phase 5 works in first tests. Phase 6 is built and waiting to be tested.
+Status: phase 1 works on Windows. Phase 2 works too. Phases 3 and 4 work in first tests, and the 8 out of 10 and 7 out of 10 targets are still being checked. Phase 5 works in first tests. Phase 6 has sent a message and a file on Windows, and the fix look-up is still to be tested. Phase 7 has started with the `.exe`.
 
 ## 1. Goals
 
@@ -189,7 +189,7 @@ Finish and test each phase before starting the next.
 ### Phase 7: Extras
 - Saved shortcuts for common tasks, including Roblox Studio
 - Optional paid model with a spending limit
-- Package as an `.exe`
+- Package as an `.exe`: `build.bat` makes it on the PC with PyInstaller, which is only used for building
 
 ## 8. Test tasks
 

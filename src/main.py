@@ -1,5 +1,6 @@
 """Starts the app and joins the parts together."""
 import os
+import sys
 import threading
 
 from . import files
@@ -12,7 +13,7 @@ from .research import Researcher
 from .safety import Blocklist, Stopped, StopSwitch
 from .ui import App
 from .usage import Usage
-from .windows import active_window, go_to_last_used, set_dpi_aware
+from .windows import ON_WINDOWS, active_window, already_open, go_to_last_used, set_app_id, set_dpi_aware
 
 
 class Backflip:
@@ -255,5 +256,25 @@ class Backflip:
             self.talk_key.stop()
 
 
+def check():
+    """Used after building Backflip.exe: loads every part and opens the window for a moment."""
+    from . import agent, controls, practice, voice  # noqa: F401
+    from .providers import gemini, groq  # noqa: F401
+    if ON_WINDOWS:
+        import sounddevice
+        import uiautomation
+        sounddevice.query_devices()
+        with uiautomation.UIAutomationInitializerInThread():
+            uiautomation.GetRootControl().GetChildren()
+    backflip = Backflip()
+    backflip.app.root.after(1500, backflip.app.close)
+    backflip.run()
+    backflip.log.info("check: every part loaded")
+
+
 def main():
-    Backflip().run()
+    set_app_id()
+    if "--check" in sys.argv:
+        check()
+    elif not already_open():
+        Backflip().run()

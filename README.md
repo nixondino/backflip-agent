@@ -2,13 +2,16 @@
 
 A Windows desktop agent. You will give it a voice or text command, and it will look at the screen and use the mouse and keyboard to do the job. The full design is in [PLAN.md](PLAN.md).
 
-**Status: phase 6 of 7.** It follows typed and spoken commands using Gemini, with Groq as a backup. It can write in chats, attach files, and look things up.
+**Status: phase 7 of 7.** It follows typed and spoken commands using Gemini, with Groq as a backup. It can write in chats, attach files, and look things up.
 
 ## Set up
 
 1. Install Python 3.12 from [python.org](https://www.python.org/downloads/).
 2. Double-click `setup.bat`. It installs the libraries into this folder only.
-3. Double-click `start.bat` to open Backflip. After an update, it installs any new libraries by itself.
+3. Double-click `build.bat`. It makes `Backflip.exe` in this folder, which takes a few minutes, and offers a desktop shortcut.
+4. Double-click `Backflip.exe` to open Backflip.
+
+Run `build.bat` again after an update. `start.bat` opens Backflip straight from the code, without making the program first. Keep `Backflip.exe` in this folder, because it reads its settings, keys and notes from here.
 
 API keys go in the `.env` file that `setup.bat` creates. Open it with Notepad and paste each key after its `=`. Never share or commit that file.
 

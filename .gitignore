@@ -6,3 +6,6 @@ __pycache__/
 .pytest_cache/
 vault/
 @AutomationLog.txt
+build/
+app/
+Backflip.exe

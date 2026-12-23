@@ -1,6 +1,9 @@
 """Drives the real window, hotkey and mouse. Do not touch the mouse while it runs."""
+import importlib
+import sys
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
@@ -155,3 +158,16 @@ def test_drawing_is_not_covered_by_our_window(backflip, monkeypatch):
     assert pump(backflip, lambda: backflip.app.card.window, 10)
     assert pump(backflip, lambda: not backflip.worker.is_alive())
     assert not back
+
+
+@pytest.mark.parametrize("frozen", [True, False])
+def test_settings_stay_beside_the_program(monkeypatch, tmp_path, frozen):
+    from src import config
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "Backflip.exe"))
+    monkeypatch.setattr(sys, "frozen", frozen, raising=False)
+    try:
+        root = importlib.reload(config).ROOT
+    finally:
+        monkeypatch.undo()
+        importlib.reload(config)
+    assert root == (tmp_path if frozen else Path(__file__).resolve().parent.parent)
