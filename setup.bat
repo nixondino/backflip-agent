@@ -5,5 +5,5 @@ py -3.12 -m venv .venv || (echo Python 3.12 was not found. Install it from pytho
 copy /y requirements.txt .venv\installed.txt >nul
 if not exist .env copy .env.example .env >nul
 echo.
-echo Done. Double-click start.bat to open Backflip.
+echo Done. Now double-click build.bat to make Backflip.exe.
 pause
