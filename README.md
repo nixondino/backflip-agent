@@ -33,6 +33,16 @@ For a chat it always does the same thing: it finds the person in the list of cha
 
 It searches the web through Groq, and saves each answer as a note in the `vault` folder. To browse the notes, choose **Open folder as vault** in Obsidian and pick that folder. It reads its own notes before searching again. The vault stays on your PC and is never committed.
 
+### Teaching it
+
+Start a command with "Remember", typed or spoken, and it keeps your words for every later command:
+
+- `Remember: to open my homework, open Documents first`
+- `What have I taught you?` lists the lessons
+- `Forget about my homework` removes one, after asking you
+
+Lessons are saved in `vault/Taught`, and go to the AI together with your commands. It does not save anything that looks like a password, code or card number. A lesson cannot switch off the questions it asks before sending, deleting and other risky steps.
+
 ## Test it
 
 | Do this | You should see |

@@ -2,7 +2,8 @@
 
 The notes are plain Markdown, so they work without Obsidian too. To browse them,
 choose "Open folder as vault" in Obsidian and pick the vault folder.
-Only answers that were looked up are saved. Chats and screens never are.
+Only answers that were looked up are saved here, and lessons.py saves what the owner
+teaches. Chats and screens never are.
 """
 import re
 import threading
@@ -19,6 +20,16 @@ def _words(text):
     return {w.rstrip("s") for w in re.findall(r"[^\W_]{2,}", text.lower())} - COMMON
 
 
+def write_index(vault):
+    """The front page of the vault, with links to every note."""
+    text = "# Backflip\n"
+    for title, folder in (("Things you taught Backflip", "Taught"), ("Things Backflip has looked up", "Learned")):
+        names = sorted(p.stem for p in (vault / folder).glob("*.md"))
+        if names:
+            text += f"\n{title}:\n\n" + "\n".join(f"- [[{n}]]" for n in names) + "\n"
+    (vault / "Backflip.md").write_text(text, encoding="utf-8")
+
+
 class Memory:
     def __init__(self, folder=ROOT / "vault"):
         self.folder, self._lock = folder, threading.Lock()
@@ -33,10 +44,7 @@ class Memory:
             learned = self.folder / "Learned"
             learned.mkdir(parents=True, exist_ok=True)
             (learned / f"{title}.md").write_text(note, encoding="utf-8")
-            names = sorted(p.stem for p in learned.glob("*.md"))
-            (self.folder / "Backflip.md").write_text(
-                "# Backflip\n\nThings Backflip has looked up:\n\n" + "\n".join(f"- [[{n}]]" for n in names) + "\n",
-                encoding="utf-8")
+            write_index(self.folder)
         return title
 
     def recall(self, goal, limit=2):

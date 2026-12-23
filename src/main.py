@@ -7,6 +7,7 @@ from . import files
 from .apps import start_menu
 from .config import keys_present, load_config, setup_logging
 from .hotkey import listen, listen_while_held
+from .lessons import Lessons
 from .memory import Memory
 from .providers import ProviderError, make_provider
 from .research import Researcher
@@ -26,7 +27,7 @@ class Backflip:
         self.worker = None
         self.usage = Usage()
         self.provider = None  # made on the first command, then kept
-        self.memory = Memory()
+        self.memory, self.lessons = Memory(), Lessons()
         self.studies = set()  # the stop switches of searches running in the background
         self.app = App(self.on_command, self.stop, self.on_test,
                        self.config["confirm"]["timeout_seconds"], self.on_talk)
@@ -113,6 +114,9 @@ class Backflip:
     def recall(self, goal):
         return self.memory.recall(goal)
 
+    def taught(self, goal):
+        return self.lessons.recall(goal)
+
     def find_file(self, name):
         return files.find(name, self.config["files"]["folders"])
 
@@ -151,6 +155,11 @@ class Backflip:
 
     def _work_on(self, goal, trial=None):
         """Does what the user asked. In a test run, the trial answers the questions instead of the user."""
+        if not trial:
+            reply = self.lessons.answer(goal, self.app.ask)
+            if reply:
+                self.log.info("lessons: answered")
+                return f"Backflip: {reply}"
         self.app.set_active("Getting ready  ·  Ctrl+Alt+Q stops")
         from .actions import Hands
         from .agent import Agent
@@ -264,6 +273,7 @@ class Backflip:
         keys = keys_present()
         missing = [name.title() for name, found in keys.items() if not found]
         self.app.say("Type what you want done, or hold Ctrl+Alt+Space and say it.")
+        self.app.say('To teach me, start with "Remember", such as "Remember: to do X, first do Y".')
         if missing:
             self.app.say(f"No {' or '.join(missing)} key in .env yet. Commands need the Gemini key.")
         try:

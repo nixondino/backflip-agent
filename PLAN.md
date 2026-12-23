@@ -188,6 +188,7 @@ Finish and test each phase before starting the next.
 
 ### Phase 7: Extras
 - Saved shortcuts for common tasks, including Roblox Studio
+- Teach it by telling: "Remember: to do X, first do Y". Lessons never change the safety rules
 - Optional paid model with a spending limit
 - Package as an `.exe`: `build.bat` makes it on the PC with PyInstaller, which is only used for building. It is optional, and `shortcut.bat` is the normal way to open Backflip
 

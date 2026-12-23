@@ -197,6 +197,9 @@ class FakeTools:
     def recall(self, goal):
         return ["# Old note\nTurn it off and on"]
 
+    def taught(self, goal):
+        return ["To open my homework, open Documents first"]
+
     def find_file(self, name):
         return self.files
 
@@ -454,3 +457,10 @@ def test_usage_counts(tmp_path):
     assert Usage(tmp_path / "usage.json").text() == "AI requests today: Gemini 2"
     usage.path.write_text('{"day": "2020-01-01", "counts": {"Gemini": 9}}')
     assert usage.text() == "AI requests today: 0"
+
+
+def test_lessons_are_kept_apart_from_notes():
+    ai = FakeAI(DONE)
+    run_with(FakeTools(), ai)
+    lessons, notes = ai.prompts[0].index("Lessons from the owner"), ai.prompts[0].index("Your notes from earlier look-ups")
+    assert lessons < ai.prompts[0].index("open Documents first") < notes < ai.prompts[0].index("Turn it off and on")

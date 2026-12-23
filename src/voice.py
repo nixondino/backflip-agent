@@ -32,6 +32,7 @@ computers inside Tamil sentences are normal, for example "Notepad open பண்
 - heard: exactly what was said. Tamil words in Tamil script, English words in English.
 - command: the same request in clear, simple English. Add nothing and leave nothing out. Keep names as they are,
   and keep any words to be typed or sent exactly as spoken.
+- If it starts by asking you to remember or forget something, start the command with "Remember:" or "Forget".
 - Common requests: open an app, search, close an app, "send hello to my own chat", "message myself". The last two mean
   the owner's own chat, so write "my own chat" for both. Do not turn "my own chat" into "my mom chat" or "my phone chat".
 - clear: false if part of it was hard to hear, or if the request does not make sense for a computer assistant.
