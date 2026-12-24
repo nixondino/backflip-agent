@@ -506,3 +506,18 @@ def test_picture_is_the_window_and_small(desk):
     assert max(picture.size) == 200
     assert picture.getpixel((100, 100)) == (255, 0, 0)
     screen.wait_until_still(RECT, desk.switch)
+
+
+def test_a_window_with_nothing_to_see_does_not_end_the_task(desk, monkeypatch):
+    monkeypatch.setattr(desk.switch, "sleep", lambda seconds: None)
+    hidden, seen_at = WindowInfo("Test", "test.exe", 1, 99, (0, 0, 0, 0)), []
+
+    def active():
+        seen_at.append(1)
+        return hidden if len(seen_at) < 4 else WindowInfo("Test", "test.exe", 1, 99, RECT)
+
+    monkeypatch.setattr(desk.system, "active_window", active)
+    assert desk.observe(with_picture=False).window.rect == RECT  # it came back after Alt+Tab
+    monkeypatch.setattr(desk.system, "active_window", lambda: hidden)
+    with pytest.raises(Refused, match="nothing to see"):
+        desk.observe()

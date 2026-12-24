@@ -203,6 +203,11 @@ def circle_mouse(switch, seconds=20, step=0.01):
                switch, step)
 
 
+def _has_area(window):
+    left, top, right, bottom = window.rect
+    return right > left and bottom > top
+
+
 class Hands:
     def __init__(self, switch, blocklist, ask, apps, system=windows, eyes=controls,
                  draw=lambda rect, shape, text: None, move_banner=lambda: None, ask_aloud=None):
@@ -241,15 +246,22 @@ class Hands:
             raise Refused(f"I can't work in this window: {reason}")
         return window
 
+    def _visible_window(self):
+        window = self._allowed_window()
+        if not _has_area(window):
+            raise Refused("The active window is minimised or has nothing to see. Use open_app to go to an app")
+        return window
+
     def observe(self, with_picture=True):
         """Looks at the active window, unless it is off limits."""
-        for _ in range(8):  # for a moment after a window closes, no window is active
-            if self.system.active_window():
+        for _ in range(8):  # for a moment after a window closes or Alt+Tab, there is no window to see
+            window = self.system.active_window()
+            if window and _has_area(window):
                 break
             self.switch.sleep(0.25)
-        window = self._allowed_window()
+        window = self._visible_window()
         screen.wait_until_still(window.rect, self.switch)
-        window = self._allowed_window()  # it may have changed while waiting
+        window = self._visible_window()  # it may have changed while waiting
         seen = Observation(window, self.eyes.read_controls(window))
         if with_picture:
             seen.image = screen.capture(window.rect)
