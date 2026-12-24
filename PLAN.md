@@ -148,6 +148,7 @@ Backflip agent/
     actions.py         # mouse and keyboard
     safety.py          # confirmations, blocklist, stop key
     voice.py           # record and transcribe
+    phone.py           # commands and approvals through Telegram
     replies.py         # answers new messages in one chat, with my OK
     providers/
       base.py          # shared interface
@@ -198,6 +199,7 @@ Finish and test each phase before starting the next.
 ### Phase 7: Extras
 - Saved shortcuts for common tasks, including Roblox Studio
 - Teach it by telling: "Remember: to do X, first do Y". Lessons never change the safety rules
+- Control it from the phone through the owner's own Telegram bot (`src/phone.py`). One account, connected with a code from the PC's screen. The same approvals apply, on the phone and the PC
 - Optional paid model with a spending limit
 - Package as an `.exe`: `build.bat` makes it on the PC with PyInstaller, which is only used for building. It is optional, and `shortcut.bat` is the normal way to open Backflip
 

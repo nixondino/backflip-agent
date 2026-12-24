@@ -54,6 +54,9 @@ files:
 research:
   model: openai/gpt-oss-20b
 
+phone:
+  answer_seconds: 180        # how long a question waits when the task came from the phone
+
 confirm:
   timeout_seconds: 60        # no answer counts as "No"
 

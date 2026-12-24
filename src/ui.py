@@ -24,7 +24,7 @@ def _button(parent, text, command, color=PANEL):
 
 
 class App:
-    def __init__(self, on_command, on_stop, on_test, confirm_timeout=60, on_live=lambda: None):
+    def __init__(self, on_command, on_stop, on_test, confirm_timeout=60, on_live=lambda: None, on_phone=lambda: None):
         self.on_command, self.on_stop = on_command, on_stop
         self.confirm_timeout = confirm_timeout
         self._queue = queue.Queue()
@@ -62,6 +62,9 @@ class App:
         self.listen = _button(row, "Listen", on_live)
         self.listen.configure(width=13)  # room for the longer text
         self.listen.pack(side="right", padx=(8, 0))
+        self.phone = _button(row, "Phone", on_phone)
+        self.phone.configure(width=9)  # room for the longer text
+        self.phone.pack(side="right", padx=(8, 0))
         self.entry = tk.Entry(row, bg=PANEL, fg=TEXT, insertbackground=TEXT, relief="flat",
                               font=(FONT, 11))
         self.entry.pack(side="left", fill="x", expand=True, ipady=8)
@@ -113,6 +116,10 @@ class App:
         self.run_on_ui(lambda: self.listen.configure(
             text="Stop listening" if on else "Listen", bg=color, activebackground=color))
 
+    def set_phone(self, on):
+        """Shows on the button whether the phone is connected."""
+        self.run_on_ui(lambda: self.phone.configure(text="Phone: on" if on else "Phone"))
+
     def move_banner(self):
         """Moves the pop-up to the other end of the screen, when it covers something the agent has to click."""
         self.run_on_ui(self._move_banner)
@@ -120,16 +127,16 @@ class App:
     def cancel_confirm(self):
         self.run_on_ui(self._cancel_confirm)
 
-    def ask(self, question, listen=None):
+    def ask(self, question, listen=None, timeout=None):
         """Waits for Yes or No. Closing, stopping or no answer all mean No.
         listen(ended) can give the answer instead of a click. It must return when ended is set."""
-        return self._wait_for_answer(question, False, self.confirm_timeout, listen)
+        return self._wait_for_answer(question, False, timeout or self.confirm_timeout, listen)
 
-    def ask_text(self, question, listen=None):
+    def ask_text(self, question, listen=None, secret=False):
         """Waits for a typed answer. Returns None if there is none.
         listen(ended, offer) can give it by voice. ended is also set when the user starts typing.
         offer(text, seconds) puts what was heard in the box."""
-        return self._wait_for_answer(question, True, 300, listen) or None
+        return self._wait_for_answer(question, True, 300, listen, secret) or None
 
     def minimise(self):
         """Gets out of the way, so that the user's own window is the active one."""
@@ -195,7 +202,7 @@ class App:
     def bring_back(self):
         self.run_on_ui(self._bring_back)
 
-    def _wait_for_answer(self, question, typed, timeout, listen=None):
+    def _wait_for_answer(self, question, typed, timeout, listen=None, secret=False):
         answered, answer, spoken = threading.Event(), [], []
         quiet = threading.Event()  # no need to listen any more
 
@@ -214,7 +221,7 @@ class App:
                 spoken.append(value)
                 finish(value)
 
-        self.run_on_ui(self._show_confirm, question, finish, typed, quiet if listen else None)
+        self.run_on_ui(self._show_confirm, question, finish, typed, quiet if listen else None, secret)
         if listen:
             threading.Thread(target=hear, daemon=True).start()
         if not answered.wait(timeout):
@@ -270,7 +277,7 @@ class App:
         self.root.deiconify()
         self.root.lift()
 
-    def _show_confirm(self, question, finish, typed=False, quiet=None):
+    def _show_confirm(self, question, finish, typed=False, quiet=None, secret=False):
         self._cancel_confirm()
         popup = tk.Toplevel(self.root, bg=BG)
         popup.title("Backflip has a question" if typed else "Backflip needs your OK")
@@ -288,7 +295,7 @@ class App:
                  justify="left").pack(padx=24, pady=(20, 14), anchor="w")
         if typed:
             focus = tk.Entry(popup, bg=PANEL, fg=TEXT, insertbackground=TEXT, relief="flat",
-                             font=(FONT, 11), width=40)
+                             font=(FONT, 11), width=40, show="•" if secret else "")
             focus.pack(padx=24, pady=(0, 14), fill="x", ipady=6)
             focus.bind("<Return>", lambda _e: close(focus.get().strip()))
             if quiet:

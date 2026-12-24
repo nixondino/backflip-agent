@@ -185,3 +185,63 @@ def test_settings_stay_beside_the_program(monkeypatch, tmp_path, frozen):
         monkeypatch.undo()
         importlib.reload(config)
     assert root == (tmp_path if frozen else Path(__file__).resolve().parent.parent)
+
+
+def connect_phone(backflip, monkeypatch):
+    sent = []
+
+    class Fake:
+        def call(self, method, **fields):
+            sent.append((method, fields))
+            return {"message_id": 1}
+
+    monkeypatch.setattr(backflip.phone, "telegram", Fake())
+    monkeypatch.setattr(backflip.phone, "owner", 11)
+    return sent
+
+
+def test_a_command_from_the_phone_asks_and_answers_there(backflip, monkeypatch):
+    sent, answers = connect_phone(backflip, monkeypatch), []
+
+    def work(goal, trial=None):
+        answers.append(backflip.ask_carefully("Move this to the Recycle Bin?\n\nD:\\old"))
+        return f"Backflip: did {goal}"
+
+    monkeypatch.setattr(backflip, "_work_on", work)
+    monkeypatch.setattr(backflip, "_hear_answer", lambda *a, **k: pytest.fail("the PC's microphone was used"))
+    backflip.on_phone_text("tidy up")
+    assert pump(backflip, lambda: backflip.phone.question and backflip.phone.question.message)
+    assert [b["text"] for b in sent[-1][1]["reply_markup"]["inline_keyboard"][0]] == ["Yes, delete it", "No"]
+    backflip.phone._pressed(f"{backflip.phone.question.id}:0")
+    assert pump(backflip, lambda: not backflip.worker.is_alive())
+    assert answers == [True] and sent[-1][1]["text"] == "did tidy up" and not backflip.from_phone
+
+
+def test_stopping_closes_a_question_on_the_phone(backflip, monkeypatch):
+    sent, answers = connect_phone(backflip, monkeypatch), []
+    monkeypatch.setattr(backflip, "_work_on", lambda goal: answers.append(backflip.ask_aloud("Send it?")) or "ok")
+    backflip.on_phone_text("x")
+    assert pump(backflip, lambda: backflip.phone.question and backflip.phone.question.message)
+    backflip.stop()
+    assert pump(backflip, lambda: not backflip.worker.is_alive())
+    assert answers == [False] and pump(backflip, lambda: backflip.phone.question is None)
+
+
+def test_a_question_in_words_is_answered_from_the_phone(backflip, monkeypatch):
+    connect_phone(backflip, monkeypatch)
+    answers = []
+    monkeypatch.setattr(backflip, "_gemini", lambda: None)
+    monkeypatch.setattr(backflip, "_work_on", lambda goal: answers.append(backflip.ask_text_aloud("What should I write?")) or "ok")
+    backflip.on_phone_text("x")
+    assert pump(backflip, lambda: backflip.phone.question)
+    backflip.phone._answer(backflip.phone.question, "good morning")
+    assert pump(backflip, lambda: not backflip.worker.is_alive())
+    assert answers == ["good morning"]
+
+
+def test_typing_on_the_pc_does_not_answer_on_the_phone(backflip, monkeypatch):
+    sent = connect_phone(backflip, monkeypatch)
+    monkeypatch.setattr(backflip, "_work_on", lambda goal: "done")
+    backflip.on_command("x")
+    assert pump(backflip, lambda: not backflip.worker.is_alive())
+    assert sent == []

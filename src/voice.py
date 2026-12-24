@@ -269,7 +269,14 @@ def is_silent(sound):
     return len(samples) < RATE * 0.4 or max(max(samples), -min(samples)) < 300
 
 
+def _is_phone(sound):
+    """Voice messages from the phone are ready-made Ogg files."""
+    return sound[:4] == b"OggS"
+
+
 def _to_wav(sound):
+    if _is_phone(sound):
+        return sound
     data = io.BytesIO()
     with wave.open(data, "wb") as file:
         file.setnchannels(1)
@@ -281,12 +288,12 @@ def _to_wav(sound):
 
 def _form(fields, wav):
     """Builds the upload that the speech service expects."""
-    mark = uuid.uuid4().hex
+    mark, kind = uuid.uuid4().hex, "ogg" if _is_phone(wav) else "wav"
     lines = []
     for name, value in fields.items():
         lines.append(f'--{mark}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode())
-    lines.append(f'--{mark}\r\nContent-Disposition: form-data; name="file"; filename="speech.wav"\r\n'
-                 "Content-Type: audio/wav\r\n\r\n".encode() + wav + b"\r\n")
+    lines.append(f'--{mark}\r\nContent-Disposition: form-data; name="file"; filename="speech.{kind}"\r\n'
+                 f"Content-Type: audio/{kind}\r\n\r\n".encode() + wav + b"\r\n")
     return b"".join(lines) + f"--{mark}--\r\n".encode(), f"multipart/form-data; boundary={mark}"
 
 

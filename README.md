@@ -62,6 +62,21 @@ Every other question listens too:
 
 When Backflip needs more than a yes or no, such as "Which Asha do you mean?", say your answer in English or Tamil, or type it. What it heard appears in the box. If it was clear, it is used after 4 seconds. Say it again to change it, click it to edit, or say "cancel". If it was not clear, it waits for a "yes" or Enter. The microphone is on until you answer or start typing, and the recording goes to Google, or to Groq as the backup.
 
+### Using it from your phone
+
+You need the Telegram app on the phone. This is done once:
+
+1. In Telegram, open **@BotFather** (it has a blue tick), send `/newbot`, and choose a name and a username. It answers with a token.
+2. In Backflip on the PC, click **Phone** and paste the token there. Treat it like a password: never put it in a chat or a screenshot. It is saved in `.env`.
+3. Backflip shows a link and a six-digit code. Open the link on your phone, press **Start**, and send the code.
+
+After that, send the bot what you want done, as text or as a voice message. The answer comes back in the same chat. Before it sends, deletes or closes anything, it asks on the phone, with buttons, and on the PC. The first answer counts, and no answer within 3 minutes means no. Send `/stop` to stop it. Click **Phone** again to disconnect.
+
+- The PC must be on, awake and unlocked, with Backflip open.
+- Only the Telegram account that sent the code is listened to. Anybody who can open Telegram on your phone or in your account can use Backflip too, so keep a lock on it.
+- Commands, questions and answers pass through Telegram, and a bot chat is not end-to-end encrypted. A question can contain the text of a message you are about to send. Pictures of the screen are never sent.
+- Messages that arrive while Backflip is closed, or more than 2 minutes late, are not carried out.
+
 ### Looking things up
 
 It searches the web through Groq, and saves each answer as a note in the `vault` folder. To browse the notes, choose **Open folder as vault** in Obsidian and pick that folder. It reads its own notes before searching again. The vault stays on your PC and is never committed.

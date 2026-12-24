@@ -11,6 +11,7 @@ from .config import keys_present, load_config, setup_logging
 from .hotkey import listen, listen_while_held
 from .lessons import Lessons
 from .memory import Memory
+from .phone import Phone, PhoneError, save_token
 from .providers import ProviderError, make_provider
 from .research import Researcher
 from .safety import MOVED, Blocklist, Stopped, StopSwitch
@@ -34,13 +35,16 @@ class Backflip:
         self.memory, self.lessons = Memory(), Lessons()
         self.studies = set()  # the stop switches of searches running in the background
         self.app = App(self.on_command, self.stop, self.on_test,
-                       self.config["confirm"]["timeout_seconds"], self.on_live)
+                       self.config["confirm"]["timeout_seconds"], self.on_live, self.on_phone)
         self.hotkey = listen(self.config["hotkeys"]["stop"], self.stop)
         self.talk_key = listen_while_held(self.config["hotkeys"]["talk"],
                                           lambda: self.on_talk(True), lambda: self.on_talk(False))
         self.let_go = threading.Event()  # set when the talk key is released
         self.live = self.waiting = False  # listening is on, and it is waiting for somebody to speak
-        self.typed, self.end_wait = None, threading.Event()
+        self.typed, self.end_wait = None, threading.Event()  # typed is what to do instead of listening
+        self.from_phone = self.typed_on_phone = False  # the task that runs now came from the phone
+        self.connecting = None
+        self.phone = Phone(self.on_phone_text, self.on_phone_voice, self.stop, self._phone_words, self._phone_says)
 
     def stop(self):
         # The switch goes first, so stopping never waits for the window.
@@ -49,20 +53,26 @@ class Backflip:
             switch.stop()
         self.app.cancel_confirm()
 
-    def start_task(self, label, func, spoken=False):
-        """Runs func in the background. For spoken tasks, the result also appears on the screen."""
+    def start_task(self, label, func, spoken=False, phone=False):
+        """Runs func in the background. For spoken tasks, the result also appears on the screen.
+        phone means that the owner is not at the PC, so questions and results go to the phone too."""
         def tell(text):
             self.app.say(text)
             if spoken:
                 self.app.show_reply(text.removeprefix("Backflip: "))
+            if phone:
+                self.phone.send(text.removeprefix("Backflip: "))
 
         if self.worker and self.worker.is_alive():
             self.app.say("Still busy. Press Ctrl+Alt+Q to stop the current task.")
+            if phone:
+                self.phone.send("I'm still busy with something else. Send /stop to stop that first.")
             return
         self.switch.reset()
 
         def work():
-            self.log.info("start: %s", label)
+            self.log.info("start: %s%s", label, ", from the phone" if phone else "")
+            self.from_phone = phone
             self.app.set_active(f"{label}  ·  Ctrl+Alt+Q stops")
             try:
                 tell(func() or f"{label}: finished.")
@@ -77,6 +87,7 @@ class Backflip:
                 tell(f"{label}: something went wrong. Details are in logs/backflip.log.")
                 self.log.exception("failed: %s", label)
             finally:
+                self.from_phone = False
                 self.app.set_active(None)
 
         self.worker = threading.Thread(target=work, daemon=True)
@@ -85,10 +96,112 @@ class Backflip:
     def on_command(self, text):
         self.app.say(f"You: {text}")
         if self.waiting:  # the listening task runs it, and then goes on listening
-            self.typed = text
+            self.typed, self.typed_on_phone = lambda: self._work_on(text), False
             self.end_wait.set()
             return
         self.start_task("Working", lambda: self._work_on(text))
+
+    # ---- the phone ----
+    def _start_from_phone(self, func):
+        if self.waiting:
+            self.typed, self.typed_on_phone = func, True
+            self.end_wait.set()
+        else:
+            self.start_task("Working for your phone", func, phone=True)
+
+    def _phone_says(self, text):
+        self.app.say(text)
+        self.app.set_phone(self.phone.on)
+
+    def on_phone_text(self, text):
+        self.app.say(f"Phone: {text}")
+        self._start_from_phone(lambda: self._work_on(text))
+
+    def on_phone_voice(self, sound):
+        def work():
+            from . import voice
+            heard = voice.understand(sound, self.config["voice"], self.switch, self._gemini(), self.usage.count)
+            if not heard.words:
+                return "I couldn't make out any words. Please try again."
+            self.app.say(f"Phone: {heard.command}")
+            if heard.clear:
+                self.phone.send(f"I heard: {heard.command}")
+            elif not self.ask_aloud(f"I'm not sure I understood. Is this right?\n\n{heard.command}"):
+                return "OK, I won't do that."
+            return self._work_on(heard.goal)
+
+        self._start_from_phone(work)
+
+    def _phone_words(self, sound):
+        """What was said in a voice message that answers a question."""
+        from . import voice
+        return voice.understand_answer(sound, "a question about what you are doing now", self.config["voice"], self.switch,
+                                       self._gemini(), self.usage.count).command
+
+    def _gemini(self):
+        """The provider that can listen, or None."""
+        if not self.provider:
+            keys_present()  # reads .env again, in case a key was just added
+            self.provider = make_provider(self.config, self.usage.count, self.app.say)
+        return next((p for p in self.provider.providers if hasattr(p, "listen")), None)
+
+    def on_phone(self):
+        """The Phone button connects a phone, or disconnects it."""
+        if self.worker and self.worker.is_alive():  # its questions use the same pop-up
+            self.app.say("Still busy. Press Phone again when this is finished.")
+        elif not (self.connecting and self.connecting.is_alive()):
+            self.connecting = threading.Thread(target=self._connect_phone, daemon=True)
+            self.connecting.start()
+
+    def _connect_phone(self):
+        if self.phone.on:
+            if self.app.ask("Your phone can control Backflip now.\n\nDisconnect it?"):
+                self.phone.forget()
+                self.app.set_phone(False)
+                self.app.say("The phone is disconnected.")
+            return
+        keys_present()
+        token, problem = os.getenv("TELEGRAM_BOT_TOKEN", "").strip(), ""
+        for _ in range(3):
+            try:
+                if not token:
+                    token = (self.app.ask_text(f"{problem}Paste the token of your Telegram bot here. @BotFather in Telegram "
+                                               "gives it to you. It is saved in .env on this PC only.", secret=True) or "").strip()
+                    if not token:
+                        return
+                    save_token(token)
+                if not self.phone.telegram:
+                    self.phone.start(token)
+                break
+            except PhoneError as error:
+                token, problem = "", f"{error}\n\n"
+            except ConnectionError as error:
+                self.app.say(f"{error}. Check the internet connection, then press Phone again.")
+                return
+        else:
+            return
+        if self.phone.on:
+            self.app.set_phone(True)
+            self.app.say("Your phone is connected.")
+            return
+        text = (f"On your phone, open t.me/{self.phone.name} in Telegram, press Start, and send this code: "
+                f"{self.phone.new_code()}")
+        self.app.say(f"{text}\nIt works for 10 minutes. Do not share it.")
+        self.app.show_reply(text, "Connect your phone")
+
+    def _resume_phone(self):
+        """When Backflip opens, a phone that was connected before works again."""
+        token, wait = os.getenv("TELEGRAM_BOT_TOKEN", "").strip(), 10
+        while token and self.phone.owner and not self.phone.on:
+            try:
+                self.phone.start(token)
+                self.app.set_phone(True)
+            except PhoneError as error:
+                self.app.say(str(error))
+                return
+            except ConnectionError:  # the internet may not be there yet
+                time.sleep(wait)
+                wait = min(wait * 2, 300)
 
     def on_talk(self, down):
         """The talk key went down or up. Must return at once."""
@@ -140,7 +253,8 @@ class Backflip:
                         return f"I stopped listening, because I heard no command for {limit / 60:g} minutes."
                     break
                 try:
-                    reply = self._run_spoken(sound, live=True) if self.typed is None else self._work_on(self.typed)
+                    self.from_phone = self.typed is not None and self.typed_on_phone
+                    reply = self._run_spoken(sound, live=True) if self.typed is None else self.typed()
                     failed = 0
                 except Stopped:
                     if self.switch.reason != MOVED:
@@ -155,6 +269,8 @@ class Backflip:
                 if reply:
                     self.app.say(reply)
                     self.app.show_reply(reply.removeprefix("Backflip: "))
+                    if self.from_phone:
+                        self.phone.send(reply.removeprefix("Backflip: "))
                     end = time.monotonic() + limit
             return "I stopped listening."
         finally:
@@ -165,10 +281,7 @@ class Backflip:
         """Works out what was said, shows it, and does it. Returns None for talk that was not for Backflip."""
         from . import voice
         self.app.set_active("Working out what you said")
-        keys_present()
-        if not self.provider:
-            self.provider = make_provider(self.config, self.usage.count, self.app.say)
-        gemini = next((p for p in self.provider.providers if hasattr(p, "listen")), None)
+        gemini = self._gemini()
         heard = voice.understand(sound, self.config["voice"], self.switch, gemini, self.usage.count, live)
         self.app.set_note(self.usage.text())
         if live and not (heard.words and heard.for_me):
@@ -224,14 +337,26 @@ class Backflip:
         first = question.split("\n")[0].lower()
         word = "delete" if "recycle bin" in first or "delete" in first else "close" if "to close" in first else "do"
         hint = f'say "yes, {word} it" or "no"'
+        if self.from_phone:
+            return self._ask_phone(question, voice.yes_with(word), [(f"Yes, {word} it", True), ("No", False)]) is True
         answer = self.app.ask(f"{question}\n\nI'm listening: {hint}.",
                               lambda ended: self._hear_answer(ended, voice.yes_with(word), hint=hint))
         self.app.set_note(self.usage.text())
         return answer is True
 
+    def _ask_phone(self, question, understand, choices):
+        """Asks on the phone and on the PC. The first answer counts, and the PC's microphone stays off."""
+        return self.app.ask(f"{question}\n\nI asked this on your phone too.",
+                            lambda ended: self.phone.ask(question, ended, understand, choices),
+                            self.config["phone"]["answer_seconds"])
+
     def ask_aloud(self, question, change=False):
         """Asks before sending in a chat, and other small steps. A plain "yes" is enough."""
         from . import voice
+        if self.from_phone:
+            answer = self._ask_phone(question, voice.yes_no_or_change if change else voice.yes_or_no,
+                                     [("Yes", True), ("No", False), *([("Stop", "stop")] if change else [])])
+            return answer if change else answer is True
 
         def listen(ended):
             return self._hear_answer(ended, voice.yes_no_or_change if change else voice.yes_or_no)
@@ -245,9 +370,11 @@ class Backflip:
     def ask_text_aloud(self, question):
         """Asks for something in words. The owner can type it, or just say it."""
         from . import voice
-        gemini = next((p for p in self.provider.providers if hasattr(p, "listen")), None)
+        gemini = self._gemini()
 
         def listen(ended, offer):
+            if self.from_phone:
+                return self.phone.ask(question, ended, lambda text: "" if text.lower().strip(" .") in ("cancel", "never mind") else text)
             try:
                 return voice.hear_words(ended, offer, question, self.config["voice"], self.switch, gemini, self.usage.count)
             except Stopped:
@@ -290,7 +417,7 @@ class Backflip:
 
     def study(self, question):
         """Searches in the background, so the next command can start straight away."""
-        switch = StopSwitch()
+        switch, phone = StopSwitch(), self.from_phone
         self.studies.add(switch)
 
         def work():
@@ -307,6 +434,8 @@ class Backflip:
                 self.studies.discard(switch)
             self.app.say(f"About \"{question}\": {answer}")
             self.app.show_reply(answer, question)
+            if phone:
+                self.phone.send(answer)
             self.app.set_note(self.usage.text())
 
         threading.Thread(target=work, daemon=True).start()
@@ -438,9 +567,11 @@ class Backflip:
         self.app.say('To teach me, start with "Remember", such as "Remember: to do X, first do Y".')
         if missing:
             self.app.say(f"No {' or '.join(missing)} key in .env yet. Commands need the Gemini key.")
+        threading.Thread(target=self._resume_phone, daemon=True).start()
         try:
             self.app.run()
         finally:
+            self.phone.stop()
             self.hotkey.stop()
             self.talk_key.stop()
 

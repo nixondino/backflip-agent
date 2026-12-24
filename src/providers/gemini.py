@@ -48,7 +48,7 @@ class Gemini(Provider):
 
     def listen(self, system, wav, schema, switch):
         """Like decide, but for a sound recording."""
-        sound = {"mimeType": "audio/wav", "data": base64.b64encode(wav).decode()}
+        sound = {"mimeType": "audio/ogg" if wav[:4] == b"OggS" else "audio/wav", "data": base64.b64encode(wav).decode()}
         return self._ask(system, [{"inlineData": sound}], schema, switch, self.models, "minimal")
 
     def _ask(self, system, parts, schema, switch, models, thinking):
