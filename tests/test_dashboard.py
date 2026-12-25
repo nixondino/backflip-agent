@@ -367,3 +367,55 @@ def test_without_the_library_the_first_window_opens(monkeypatch):
     monkeypatch.setattr("src.ui.classic.App", Classic)
     log = type("L", (), {"warning": lambda *a: None})()
     assert isinstance(make_app("new", log), Classic) and "start.bat" in said[0]
+
+
+def test_a_conversation_goes_on_from_the_last_answer(backflip, monkeypatch):
+    """It listens, answers aloud without a task, listens again, and knows what was said before."""
+    said, asked, planned, spoken = ["what is a baker", "and in Tamil?", "stop listening"], [], [], []
+
+    class Voice:
+        def __init__(self, settings):
+            pass
+
+        def start(self, text):
+            spoken.append(text)
+
+        def finished(self, seconds):
+            return True
+
+    def hear(ended, switch, wait_seconds):
+        assert not backflip.speaker.sounding()  # never at the same time
+        return said.pop(0).encode()
+
+    def understand(sound, settings, switch, gemini, count, live, names, before):
+        asked.append(before)
+        return voice.Heard(sound.decode(), sound.decode(), True, True)
+
+    class Provider:
+        providers = []
+
+        def decide(self, system, text, *rest, **more):
+            planned.append(text)
+            return {"tasks": [], "reply": f"Answer {len(planned)}"}
+
+    monkeypatch.setattr(voice, "hear", hear)
+    monkeypatch.setattr(voice, "understand", understand)
+    monkeypatch.setitem(backflip.config["voice"], "conversation_seconds", 0.1)
+    monkeypatch.setattr(backflip, "provider", Provider())
+    monkeypatch.setattr(backflip.speaker, "make_voice", Voice)
+    monkeypatch.setattr(backflip.speaker, "on", True)
+    backflip.app.listen.click()
+    assert pump(backflip, lambda: not backflip.live and not backflip.worker.is_alive(), 15)
+    assert spoken == ["Answer 1.", "Answer 2."] and "Assistant: Answer 1" in asked[1] and "Answer 1" in planned[1]
+    assert [b.text() for b in backflip.app.output.bubbles if "Answer" in b.text()] == ["Answer 1", "Answer 2"]
+    pump(backflip, lambda: False, 0.2)
+    backflip.app.card.close()
+
+
+def test_the_voice_button_is_remembered(backflip, monkeypatch):
+    monkeypatch.setattr(backflip.speaker, "on", True)
+    backflip.app.speaks.click()
+    assert pump(backflip, lambda: "off" in backflip.app.speaks.text()) and backflip.history.preferences()["speak"] == "off"
+    monkeypatch.setattr(backflip.speaker, "say", lambda text: None)
+    backflip.app.speaks.click()
+    assert pump(backflip, lambda: "on" in backflip.app.speaks.text()) and "speak" not in backflip.history.preferences()

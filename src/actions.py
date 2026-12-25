@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 import pyautogui
 from pynput import keyboard, mouse
 
-from . import chats, commands, controls, files, screen, windows
+from . import chats, commands, controls, files, ocr, screen, windows
 from .safety import HARMLESS_IN_SETTINGS, MOVED, Stopped, is_calculator_clear, is_own_chat, is_settings, open_chat, review, sends, shares_a_word
 
 log = logging.getLogger("backflip")
@@ -210,13 +210,13 @@ def _has_area(window):
 
 
 class Hands:
-    def __init__(self, switch, blocklist, ask, apps, system=windows, eyes=controls,
+    def __init__(self, switch, blocklist, ask, apps, system=windows, eyes=controls, words=ocr.on_screen,
                  draw=lambda rect, shape, text: None, move_banner=lambda: None, ask_aloud=None, one_window=()):
         self.switch, self.blocklist, self.ask = switch, blocklist, ask
         self.ask_aloud = ask_aloud  # like ask, but a plain spoken yes is enough
         self.apps = {name.lower(): path for name, path in apps.items()}
         self.one_window = one_window  # apps that would start a second time instead of coming to the front
-        self.system, self.eyes, self.draw, self.move_banner = system, eyes, draw, move_banner
+        self.system, self.eyes, self.words, self.draw, self.move_banner = system, eyes, words, draw, move_banner
         self.goal, self.doubted = "", set()  # what the owner asked for, and chats that did not match it
         self.opened = ""  # the chat that open_chat found for the owner
         self.chat_clicks = 0
@@ -265,6 +265,10 @@ class Hands:
         screen.wait_until_still(window.rect, self.switch)
         window = self._visible_window()  # it may have changed while waiting
         seen = Observation(window, self.eyes.read_controls(window))
+        if sum(bool(c.name) for c in seen.controls) < ocr.FEW:  # this app hides its buttons, so read the picture
+            words = self.words(window.rect, len(seen.controls) + 1)
+            seen.controls = [*seen.controls, *words]
+            log.info("ocr: read %s pieces of text", len(words))
         if with_picture:
             seen.image = screen.capture(window.rect)
         return seen

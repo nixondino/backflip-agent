@@ -64,7 +64,7 @@ How to work:
   to do it, use ask_user. Do not click on things to find out what they do.
 - Only these apps can be opened with open_app: {apps}. The browser opens on Google.
 - To close an app, use close_app, even when no window can be used right now. Do not use alt+f4.
-- To click, use control_id only when the name in the list is what you want to click. Otherwise use x and y from the picture. Chat lists are often missing from the list of controls. Never guess a number.
+- To click, use control_id only when the name in the list is what you want to click. Otherwise use x and y from the picture. A control of the kind Words is text that was read from the picture. It can be clicked too, and a letter in it can be wrong. Chat lists are often missing from the list of controls. Never guess a number.
 - Prefer the keyboard when it does several clicks at once, such as typing 12*3= in Calculator.
 - The owner may speak Tamil, English or a mix. Always write reason, question, summary and labels in English. Type text into apps in English too, unless the owner asks for Tamil or gives the exact words to type.
 - To send a chat message, use send_message with both name and text. It opens the chat app, finds the chat,
@@ -160,10 +160,15 @@ ONLY_LOOKED = ("You said done, but so far you only opened or looked at things, o
 CHANGES_SCREEN = ("click", "double_click", "right_click", "type_text", "press_keys", "scroll")
 
 
+def _real(seen):
+    """Without the words that were read from the picture. Those are read a little differently each time."""
+    return [c for c in seen.controls if c.kind != "Words"]
+
+
 def _same(before, now):
     if not before or not now:
         return False
-    return (before.window == now.window and before.controls == now.controls
+    return (before.window == now.window and _real(before) == _real(now)
             and screen.looks_same(before.image, now.image))
 
 
@@ -209,7 +214,7 @@ def picture_optional(seen, state):
         return False
     if seen.window.process.lower() in BROWSERS or state["action"]["action"] == "type_text":
         return False  # the answer is in the page itself, or typing has to be checked
-    return sum(bool(c.name) for c in seen.controls) >= 8
+    return sum(bool(c.name) for c in _real(seen)) >= 8
 
 
 def with_results(action, results):

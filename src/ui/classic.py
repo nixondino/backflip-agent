@@ -29,7 +29,7 @@ NAMES = {"you": "You: ", "phone": "Phone: ", "backflip": "Backflip: "}
 
 class App(Questions):
     def __init__(self, on_command, on_stop, on_test, confirm_timeout=60, on_live=lambda: None, on_phone=lambda: None,
-                 on_pause=None, history=None):
+                 on_pause=None, history=None, on_speak=lambda: None):
         self.history = history
         self.on_command, self.on_stop = on_command, on_stop
         self.confirm_timeout = confirm_timeout
@@ -68,6 +68,9 @@ class App(Questions):
         self.listen = _button(row, "Listen", on_live)
         self.listen.configure(width=13)  # room for the longer text
         self.listen.pack(side="right", padx=(8, 0))
+        self.speaks = _button(row, "Voice: on", on_speak)
+        self.speaks.configure(width=9)
+        self.speaks.pack(side="right", padx=(8, 0))
         self.phone = _button(row, "Phone", on_phone)
         self.phone.configure(width=9)  # room for the longer text
         self.phone.pack(side="right", padx=(8, 0))
@@ -122,6 +125,10 @@ class App(Questions):
         color = DANGER if on else PANEL
         self.run_on_ui(lambda: self.listen.configure(
             text="Stop listening" if on else "Listen", bg=color, activebackground=color))
+
+    def set_speaking(self, on):
+        """Shows on the button whether answers are said aloud."""
+        self.run_on_ui(lambda: self.speaks.configure(text="Voice: on" if on else "Voice: off"))
 
     def set_phone(self, on):
         """Shows on the button whether the phone is connected."""

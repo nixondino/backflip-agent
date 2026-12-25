@@ -1,4 +1,5 @@
 """The planner agent: splits a command into tasks, and says which agent does each one."""
+import datetime
 import re
 from dataclasses import dataclass
 
@@ -10,7 +11,8 @@ SCHEMA = {
         "type": "object",
         "properties": {"agent": {"type": "string", "enum": list(AGENTS)},
                        "task": {"type": "string", "description": "What to do, in English, with the owner's exact names and words"}},
-        "required": ["agent", "task"], "additionalProperties": False}}},
+        "required": ["agent", "task"], "additionalProperties": False}},
+        "reply": {"type": "string", "description": "Only when nothing has to be done: the answer to the owner. Then tasks is empty"}},
     "required": ["tasks"],
 }
 RULES = """You are the planner of Backflip, an assistant that uses a Windows PC for its owner.
@@ -22,6 +24,15 @@ Split the owner's command into the fewest tasks that do it, in the right order. 
 - research: finds facts on the web without the screen, and gives them to the later tasks. One question for each task.
 - files: works with folders, files and documents, without the screen. Makes, finds, renames, moves and deletes them, sorts a folder such as Downloads and undoes that,
   searches inside documents, reads PDF, Word, Excel and text files and answers questions about them, makes Excel files, tidies and adds to them, and writes text files and Word reports.
+
+Or just talk. When the owner only says something or asks a question that you can answer well from the conversation, from the date and time below, or
+from general knowledge that does not change, give no tasks and put the answer in reply. This is for greetings, thanks, what you did before,
+explanations, ideas, simple sums and what you can do.
+- The reply is read aloud: one to three short, friendly sentences in plain English, without lists, links or marks.
+- Never say in a reply that you did, opened, sent or changed something, unless the conversation shows it. If something has to be done, give tasks.
+- News, weather, prices, people in office and other facts that can change: research. What is on the screen or how to do something in the open app: computer.
+  Your own files: files.
+- When it is not clear what the owner wants, ask it in reply in one short question. The answer comes as the next command.
 
 How to plan:
 - Work in one app is one task: "Open Notepad and write a shopping list" is one computer task.
@@ -65,6 +76,15 @@ def may_need_a_plan(goal):
     return bool(SEVERAL.search(words) or WEBSITES.search(words) or DOCUMENTS.search(words))
 
 
+TALK = re.compile(r"\W*(?:hi|hey|hello|thanks?|thank you|good (?:morning|afternoon|evening|night)|who|what|what's|whats|when|why|which|how|is|are|was|were|did|does|do you|"
+                  r"can you|could you|tell me|explain|and|so|but|or|no|yes|okay|ok)\b", re.IGNORECASE)
+
+
+def may_be_talk(goal):
+    """True for a question or a greeting, which may need no work on the screen at all."""
+    return bool(TALK.match(own_words(goal)))
+
+
 def refers_back(goal):
     return bool(REFERS_BACK.search(own_words(goal)))
 
@@ -76,10 +96,11 @@ def _same(text):
 class Planner:
     def __init__(self, provider, switch, about_owner=()):
         self.provider, self.switch, self.about_owner = provider, switch, about_owner
+        self.reply = ""  # the answer, when there is nothing to do
 
     def plan(self, goal, earlier=()):
-        """Returns the tasks. earlier is what was said before in this chat, as (who, text)."""
-        prompt = f"The owner's command: {goal}"
+        """Returns the tasks. No tasks means that self.reply is the answer. earlier is what was said before in this chat, as (who, text)."""
+        prompt = f"The owner's command: {goal}\n\nNow it is {datetime.datetime.now():%A %d %B %Y, %H:%M}."
         if earlier:
             prompt += "\n\nEarlier in this chat, only to understand words such as \"it\". Do not do it again:\n" + "\n".join(
                 f"{who}: {text[:600]}" for who, text in earlier)
@@ -101,7 +122,8 @@ class Planner:
             prompt += "\n\nWhat the owner told you before:\n" + "\n".join(f"- {line}" for line in self.about_owner)
         answer = self.provider.decide(RULES, prompt, None, SCHEMA, self.switch)
         tasks = answer.get("tasks") if isinstance(answer, dict) else None
-        if not isinstance(tasks, list) or not (tasks or empty) or len(tasks) > MOST_TASKS:
+        self.reply = str(answer.get("reply") or "").strip()[:1500] if tasks == [] else ""
+        if not isinstance(tasks, list) or not (tasks or empty or self.reply) or len(tasks) > MOST_TASKS:
             raise ValueError("there is no usable list of tasks")
         plan = []
         for task in tasks:

@@ -40,7 +40,7 @@ class Window(QMainWindow):
 
 
 class App(Questions):
-    def __init__(self, on_command, on_stop, on_test, confirm_timeout, on_live, on_phone, on_pause, history):
+    def __init__(self, on_command, on_stop, on_test, confirm_timeout, on_live, on_phone, on_pause, history, on_speak=lambda: None):
         self.on_command, self.on_stop, self.on_test, self.on_pause = on_command, on_stop, on_test, on_pause
         self.confirm_timeout, self.history = confirm_timeout, history
         self._queue, self._confirm = queue.Queue(), None
@@ -63,7 +63,7 @@ class App(Questions):
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(0)
         row.addWidget(self._build_side(on_phone))
-        row.addWidget(self._build_middle(on_live), 1)
+        row.addWidget(self._build_middle(on_live, on_speak), 1)
         row.addWidget(self._build_task())
         self.root.setCentralWidget(middle)
         room = QGuiApplication.primaryScreen().availableGeometry()
@@ -111,7 +111,7 @@ class App(Questions):
         rows.addWidget(tests)
         return side
 
-    def _build_middle(self, on_live):
+    def _build_middle(self, on_live, on_speak):
         middle = QWidget()
         middle.setObjectName("middle")
         middle.setAttribute(Qt.WA_StyledBackground)
@@ -132,8 +132,10 @@ class App(Questions):
         self.entry = QLineEdit()
         self.entry.setPlaceholderText("Tell Backflip what to do")
         self.entry.returnPressed.connect(self._submit)
-        self.listen = button("🎤  Listen", on_live, tip="Listens for one command after another. Or hold Ctrl+Alt+Space")
+        self.listen = button("🎤  Listen", on_live, tip="A conversation: it listens, answers, and listens again. Or hold Ctrl+Alt+Space")
+        self.speaks = button("🔊  Voice: on", on_speak, tip="Says the answers aloud")
         bottom.addWidget(self.entry, 1)
+        bottom.addWidget(self.speaks)
         bottom.addWidget(self.listen)
         bottom.addWidget(button("Run", self._submit, "main"))
         rows.addLayout(bottom)
@@ -205,6 +207,10 @@ class App(Questions):
     def set_live(self, on):
         """Shows on the button whether listening is on."""
         self.run_on_ui(self._set_live, on)
+
+    def set_speaking(self, on):
+        """Shows on the button whether answers are said aloud."""
+        self.run_on_ui(self.speaks.setText, "🔊  Voice: on" if on else "🔇  Voice: off")
 
     def set_phone(self, on):
         """Shows on the button whether the phone is connected."""

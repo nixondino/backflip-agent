@@ -7,6 +7,8 @@ import zipfile
 from ..files import is_secret
 from ..lessons import holds_secret
 
+PICTURES = (".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".webp")
+MOST_SCANS = 40  # pages
 MOST_BYTES, MOST_UNPACKED, MOST_LETTERS = 60_000_000, 400_000_000, 1_500_000
 PART = 12000  # letters that go to the AI at once
 LEFT_OUT = "[left out: this looks like a password, code or card number]"
@@ -16,21 +18,46 @@ class CannotRead(ValueError):
     """Says in plain words why a document can't be read."""
 
 
-def _pdf(path, check):
+def _scan(image):
+    from .. import ocr
+    if not ocr.engine():
+        raise CannotRead("it is a picture, and Windows on this PC has no language to read text in pictures")
+    return ocr.as_text(image)
+
+
+def _picture(path, check):
+    from PIL import Image, ImageOps
+    with Image.open(path) as image:
+        return _scan(ImageOps.exif_transpose(image))
+
+
+def _scanned_page(page):
+    """A scanned page is one big picture."""
+    pictures = [picture.image for picture in page.images if picture.image]
+    if not pictures:
+        return ""
+    biggest = max(pictures, key=lambda image: image.width * image.height)
+    turn = (page.rotation or 0) % 360
+    return _scan(biggest.rotate(-turn, expand=True) if turn else biggest)
+
+
+def _pdf(path, check, pictures=True):
     from pypdf import PdfReader
     pdf = PdfReader(path)
     if pdf.is_encrypted and not pdf.decrypt(""):
         raise CannotRead("it is locked with a password")
-    pages, letters = [], 0
+    pages, letters, scans = [], 0, 0
     for number, page in enumerate(pdf.pages, 1):
         check()
         text = page.extract_text().strip()
+        if not text and pictures and scans < MOST_SCANS:
+            text, scans = _scanned_page(page).strip(), scans + 1
         letters += len(text)
         pages.append(f"[Page {number}]\n{text}")
         if letters > MOST_LETTERS:
             break
     if not letters:
-        raise CannotRead("its pages are pictures, such as a scan, with no text in them")
+        raise CannotRead("its pages are pictures without any text that I can read")
     return "\n\n".join(pages)
 
 
@@ -76,7 +103,7 @@ def plain_text(path):
 
 
 READERS = {".pdf": _pdf, ".docx": _word, ".pptx": _slides, ".xlsx": _table, ".xlsm": _table, ".csv": _table, ".tsv": _table,
-           **dict.fromkeys((".txt", ".md", ".log"), lambda path, check: plain_text(path))}
+           **dict.fromkeys((".txt", ".md", ".log"), lambda path, check: plain_text(path)), **dict.fromkeys(PICTURES, _picture)}
 OLD = {".doc": "Word", ".xls": "Excel", ".ppt": "PowerPoint"}
 
 
@@ -93,14 +120,15 @@ def check_size(path):
             raise CannotRead("it is damaged, or locked with a password") from error
 
 
-def read(path, check=lambda: None, seconds=60):
-    """Returns the text. Lines that look like passwords, codes or card numbers are left out. check() can raise to stop."""
+def read(path, check=lambda: None, seconds=60, pictures=True):
+    """Returns the text. Lines that look like passwords, codes or card numbers are left out. check() can raise to stop.
+    pictures means that scanned pages are read too, which takes longer."""
     kind = path.suffix.lower()
     if is_secret(path.name):
         raise CannotRead("its name says that it holds passwords or keys")
     if kind not in READERS:
         raise CannotRead(f"it is an old {OLD[kind]} file. Open it in {OLD[kind]} and save it as {kind}x first" if kind in OLD
-                         else f"I can't read {kind or 'that kind of'} files. I read PDF, Word, Excel, PowerPoint and text files")
+                         else f"I can't read {kind or 'that kind of'} files. I read PDF, Word, Excel, PowerPoint and text files, and pictures")
     check_size(path)
     end = time.monotonic() + seconds
 
@@ -110,7 +138,7 @@ def read(path, check=lambda: None, seconds=60):
             raise CannotRead("it takes too long to read")
 
     try:
-        text = READERS[kind](path, in_time)
+        text = _pdf(path, in_time, pictures) if kind == ".pdf" else READERS[kind](path, in_time)
     except (CannotRead, PermissionError):
         raise
     except Exception as error:  # these libraries fail in many ways on a damaged file

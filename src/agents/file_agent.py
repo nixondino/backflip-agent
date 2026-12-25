@@ -51,7 +51,8 @@ RULES = """You are the file agent of Backflip, an assistant on its owner's Windo
 and the steps so far. Choose exactly one next action. Files get a number when you find them. Use that number as file_id.
 Finding and reading:
 - find_file only knows names. search_documents finds documents by the words inside them. list_folder shows the files directly in a folder, newest first.
-- read_document shows the text of a PDF, Word, Excel, PowerPoint or text file. read_more shows the next part of a long one.
+- read_document shows the text of a PDF, Word, Excel, PowerPoint or text file, and the words in a scan, photo or screenshot, where a letter can be wrong.
+  search_documents does not look inside scans and photos, so find those by name. read_more shows the next part of a long one.
 - You forget a document when you read another one. Use note for the facts you still need, with exact names and numbers.
 Folders and files:
 - make_folder: name, and place. Without a place it goes on the desktop.

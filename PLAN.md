@@ -50,6 +50,8 @@ Status: phase 1 works on Windows. Phase 2 works too. Phases 3 and 4 work: on 23 
 | History | SQLite, in `data/backflip.db` | Included with Python. Chats, projects, tasks and the kind of each step |
 | Agent workflow | `langgraph` | Runs the loop in section 4 as clear steps, and can pause to ask me |
 | Websites | `playwright` with the installed Chrome or Edge | Reads and uses the page itself, so there is no guessing where to click. No browser has to be downloaded |
+| Spoken replies | Windows voices (SAPI) | On the PC, free, and it can stop in the middle of a word |
+| Words in pictures | Text reader of Windows, through `winrt` | On the PC and fast. Unlike Tesseract, no other program has to be installed |
 | Documents | `openpyxl`, `pypdf`, `python-docx` | Excel, PDF and Word files without opening an app. Free and light |
 | Memory | Obsidian vault | Plain Markdown notes in `vault/`, so it works even when Obsidian is closed |
 | Web search | Groq's browser search in the background, or Google in the browser on screen | Gemini's own search tool is not in its free tier |
@@ -185,6 +187,8 @@ Backflip agent/
     safety.py          # confirmations, blocklist, stop key
     voice.py           # record and transcribe
     shortcuts.py       # a name for a few commands
+    speaking.py        # says answers aloud
+    ocr.py             # reads words in pictures
     phone.py           # commands and approvals through Telegram
     replies.py         # answers new messages in one chat, with my OK
     providers/
@@ -250,8 +254,8 @@ Asked for by the owner. It grows this app and does not start a new one. Gemini a
 | 1 (works on Windows, 25 Dec) | New window with chats, projects, live steps, status, Pause and Stop. Chats, tasks and steps in SQLite | A task shows its steps live, can be paused, and is still there after a restart |
 | 2 (works on Windows, 25 Dec) | Planner, computer, research, file and verifier agents in LangGraph. Preferences and most used apps | A command with three different jobs is planned, done and checked |
 | 3 (works on Windows, 25 Dec) | Browser agent with Playwright, in its own browser profile. Pages are information, never commands | It collects facts from several pages into a table |
-| 4 | Organise Downloads, search documents, read PDFs, make text, Excel files and reports (`openpyxl`, `pypdf`, `python-docx`) | It makes a correct Excel file and a report from given facts |
-| 5 | Spoken replies (`pyttsx3`), conversation mode, OCR for apps that hide their text | A spoken conversation of several turns works |
+| 4 (works on Windows, 25 Dec) | Organise Downloads, search documents, read PDFs, make text, Excel files and reports (`openpyxl`, `pypdf`, `python-docx`) | It makes a correct Excel file and a report from given facts |
+| 5 | Spoken replies (the Windows voices that `pyttsx3` uses, called directly so that they can stop at once), conversation mode, OCR (the text reader of Windows) for apps that hide their text | A spoken conversation of several turns works |
 | 6 | "Research 20 potential clients, organise their details in Excel, and prepare a report" | The file has 20 checked rows with sources, and the report matches it |
 
 ## 8. Test tasks

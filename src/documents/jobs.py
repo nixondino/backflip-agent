@@ -32,11 +32,11 @@ class Documents(Commands):
         self._check_ours(path)
         return self.safely(hands, "read_document", lambda: hands.switch.wait_for(lambda: self._text(path)))
 
-    def _text(self, path, seconds=60):
+    def _text(self, path, seconds=90, pictures=True):
         info = path.stat()
-        key = (str(path), info.st_mtime, info.st_size)
+        key = (str(path), info.st_mtime, info.st_size, pictures)
         if key not in _texts:
-            text = reader.read(path, self.hands.switch.check, seconds)
+            text = reader.read(path, self.hands.switch.check, seconds, pictures)
             while len(_texts) >= 300 or sum(map(len, _texts.values())) > 30_000_000:
                 _texts.pop(next(iter(_texts)))
             _texts[key] = text
@@ -58,7 +58,7 @@ class Documents(Commands):
                 inside[:] = [d for d in inside if not d.startswith(".") and d.lower() not in SKIPPED_FOLDERS]
                 for name in names:
                     path = folder.__class__(where) / name
-                    if path.suffix.lower() in reader.READERS and not is_secret(name) and not name.startswith("~$") and path not in seen:
+                    if path.suffix.lower() in reader.READERS and path.suffix.lower() not in reader.PICTURES and not is_secret(name) and not name.startswith("~$") and path not in seen:
                         seen.add(path)
                         try:
                             info = path.stat()
@@ -73,7 +73,7 @@ class Documents(Commands):
                 break
             looked += 1
             try:
-                text = self._text(path, 10)
+                text = self._text(path, 10, pictures=False)
             except (reader.CannotRead, OSError):
                 text = ""  # its name can still fit
             points = reader.score(words, path.stem, text)

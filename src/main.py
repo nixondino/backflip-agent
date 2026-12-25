@@ -5,9 +5,9 @@ import sys
 import threading
 import time
 
-from . import files
+from . import files, voice
 from .apps import start_menu
-from .core.planner import AGENTS, Planner, may_need_a_plan, own_words, refers_back
+from .core.planner import AGENTS, Planner, may_be_talk, may_need_a_plan, own_words, refers_back
 from .browser.browser import Browser
 from .config import ROOT, keys_present, load_config, setup_logging
 from .database.database import PREFERENCES, History
@@ -19,6 +19,7 @@ from .providers import ProviderError, make_provider
 from .research import Researcher
 from .safety import MOVED, Blocklist, Stopped, StopSwitch
 from .shortcuts import Shortcuts
+from .speaking import Speaker
 from .ui import make_app
 from .ui.questions import COMPLETED, EXECUTING, IDLE, PLANNING
 from .usage import Usage
@@ -40,6 +41,7 @@ STEP_NAMES = {
     "tidy_table": "Tidied a table", "add_rows": "Added rows", "write_report": "Wrote a report", "note": "Noted a fact",
     "draw": "Drew on the screen",
 }
+SPEAK = "speak"  # the name of the setting in the history file
 STOP_LISTENING = re.compile(r"\W*(?:please\W+)?(?:stop|quit|end|turn off)\W+(?:the\W+)?listening\b", re.IGNORECASE)
 
 
@@ -57,10 +59,14 @@ class Backflip:
         self.memory, self.lessons, self.shortcuts = Memory(), Lessons(), Shortcuts()
         self.studies = set()  # the stop switches of searches running in the background
         self.history = History()
+        self.speaker = Speaker(self.config["voice"], tell=self._cannot_speak)
+        self.speaker.on = self.speaker.on and self.history.preferences().get(SPEAK) != "off"
+        voice.muted = self.speaker.sounding
         self.chat = None  # where the task that runs now was asked. None is a chat that has no messages yet
         self.app = make_app(window or self.config.get("window", "new"), self.log, on_command=self.on_command, on_stop=self.stop,
                             on_test=self.on_test, confirm_timeout=self.config["confirm"]["timeout_seconds"],
-                            on_live=self.on_live, on_phone=self.on_phone, on_pause=self.on_pause, history=self.history)
+                            on_live=self.on_live, on_speak=self.on_speak, on_phone=self.on_phone, on_pause=self.on_pause, history=self.history)
+        self.app.set_speaking(self.speaker.on)
         self.hotkey = listen(self.config["hotkeys"]["stop"], self.stop)
         self.talk_key = listen_while_held(self.config["hotkeys"]["talk"],
                                           lambda: self.on_talk(True), lambda: self.on_talk(False))
@@ -74,9 +80,22 @@ class Backflip:
     def stop(self):
         # The switch goes first, so stopping never waits for the window.
         self.switch.stop()
+        self.speaker.stop()
         for switch in list(self.studies):
             switch.stop()
         self.app.cancel_confirm()
+
+    def on_speak(self):
+        """The Voice button turns spoken answers on or off."""
+        self.speaker.stop()
+        self.speaker.on = not self.speaker.on
+        self.history.save_preferences({SPEAK: "" if self.speaker.on else "off"})
+        self.app.set_speaking(self.speaker.on)
+        self.speaker.say("I will say my answers aloud.")
+
+    def _cannot_speak(self, text):
+        self.app.say(text)
+        self.app.set_speaking(False)
 
     def on_pause(self):
         """The Pause button. The task waits before its next step, until it is pressed again."""
@@ -114,14 +133,16 @@ class Backflip:
             self.history.add_message(chat, who, text)
         self.app.say(text, who, chat)
 
-    def start_task(self, label, func, spoken=False, phone=False):
+    def start_task(self, label, func, spoken=False, phone=False, aloud=False):
         """Runs func in the background. For spoken tasks, the result also appears on the screen.
-        phone means that the owner is not at the PC, so questions and results go to the phone too."""
-        def tell(text):
+        aloud also says it. phone means that the owner is not at the PC, so questions and results go to the phone too."""
+        def tell(text, aloud=aloud):
             text = text.removeprefix("Backflip: ")
             self._tell(text)
             if spoken:
                 self.app.show_reply(text)
+            if aloud and not phone:
+                self.speaker.say(text)
             if phone:
                 self.phone.send(text)
 
@@ -140,7 +161,7 @@ class Backflip:
                 tell(func() or f"{label}: finished.")
                 self.log.info("finished: %s", label)
             except Stopped:
-                tell(f"Stopped, because {self.switch.reason}.")
+                tell(f"Stopped, because {self.switch.reason}.", False)
                 self.log.info("stopped: %s, because %s", label, self.switch.reason)
             except ProviderError as error:
                 tell(str(error))
@@ -158,12 +179,13 @@ class Backflip:
     def on_command(self, text):
         if self.waiting:  # the listening task runs it, and then goes on listening
             self._asked(text)
+            self.speaker.stop()
             self.typed, self.typed_on_phone = lambda: self._work_on(text), False
             self.end_wait.set()
             return
         if not self._busy():
             self._asked(text)
-        self.start_task("Working", lambda: self._work_on(text))
+        self.start_task("Working", lambda: self._work_on(text), aloud=True)
 
     def _busy(self):
         return bool(self.worker and self.worker.is_alive())
@@ -187,7 +209,6 @@ class Backflip:
 
     def on_phone_voice(self, sound):
         def work():
-            from . import voice
             heard = voice.understand(sound, self.config["voice"], self.switch, self._gemini(), self.usage.count,
                                      names=self.shortcuts.names())
             if not heard.words:
@@ -203,7 +224,6 @@ class Backflip:
 
     def _phone_words(self, sound):
         """What was said in a voice message that answers a question."""
-        from . import voice
         return voice.understand_answer(sound, "a question about what you are doing now", self.config["voice"], self.switch,
                                        self._gemini(), self.usage.count).command
 
@@ -276,13 +296,14 @@ class Backflip:
         """The talk key went down or up. Must return at once."""
         if not down:
             self.let_go.set()
-        elif not (self.worker and self.worker.is_alive()):
+            return
+        self.speaker.stop()  # the owner wants to say something
+        if not (self.worker and self.worker.is_alive()):
             self.let_go.clear()
             self.chat = None  # until it is known what was said
-            self.start_task("Listening", self._listen, spoken=True)
+            self.start_task("Listening", self._listen, spoken=True, aloud=True)
 
     def _listen(self):
-        from . import voice
         self.app.set_active("Listening  ·  let go when you have finished")
         sound = voice.record(self.let_go, self.switch)
         if voice.is_silent(sound):
@@ -293,6 +314,7 @@ class Backflip:
         """The Listen button turns listening on or off."""
         if self.live:
             self.live = False
+            self.speaker.stop()
             self.end_wait.set()
             self.app.set_live(False)
         elif self.worker and self.worker.is_alive():
@@ -304,16 +326,19 @@ class Backflip:
 
     def _listen_live(self):
         """Hears one command after another until it is turned off."""
-        from . import voice
         limit, failed = self.config["voice"]["live_minutes"] * 60, 0
         end = time.monotonic() + limit
-        self.app.say("I'm listening. Just speak, and stop for a moment when you have finished.")
+        self.app.say("I'm listening. Just speak, and stop for a moment when you have finished. You can also ask me something, and go on from my answer.")
         try:
             while self.live:
-                self.app.set_active("Listening  ·  just speak. Ctrl+Alt+Q turns this off")
                 self.typed = None
                 self.end_wait.clear()
                 self.waiting = True
+                if self.speaker.sounding():
+                    self.app.set_active("Speaking  ·  Ctrl+Alt+Space skips it")
+                    while self.speaker.sounding() and not self.end_wait.is_set():
+                        self.switch.sleep(0.05)
+                self.app.set_active("Listening  ·  just speak. Ctrl+Alt+Q turns this off")
                 if not self.live:  # it was turned off just now
                     break
                 sound = voice.hear(self.end_wait, self.switch, end - time.monotonic())
@@ -342,6 +367,8 @@ class Backflip:
                     self.app.show_reply(reply)
                     if self.from_phone:
                         self.phone.send(reply)
+                    else:
+                        self.speaker.say(reply)
                     end = time.monotonic() + limit
             return "I stopped listening."
         finally:
@@ -350,11 +377,10 @@ class Backflip:
 
     def _run_spoken(self, sound, live=False):
         """Works out what was said, shows it, and does it. Returns None for talk that was not for Backflip."""
-        from . import voice
         self.app.set_active("Working out what you said")
         gemini = self._gemini()
         heard = voice.understand(sound, self.config["voice"], self.switch, gemini, self.usage.count, live,
-                                 names=self.shortcuts.names())
+                                 names=self.shortcuts.names(), before=self._said_before() if live else "")
         self.app.set_note(self.usage.text())
         if live and not (heard.words and heard.for_me):
             self.log.info("voice: talk that was not for me")  # never what was said
@@ -366,12 +392,18 @@ class Backflip:
             return "I couldn't make out any words. Please try again."
         self._asked(heard.words)
         self.app.set_active("Check what I heard  ·  Ctrl+Alt+Q cancels")
-        choice = self.app.show_heard(heard, self.config["voice"]["run_after_seconds"], self.switch,
+        seconds = self.config["voice"]["conversation_seconds" if live else "run_after_seconds"]
+        choice = self.app.show_heard(heard, seconds, self.switch,
                                      unsure_seconds=15 if live else 60,
                                      listen=lambda ended, busy: self._hear_answer(ended, voice.run_or_not, busy))
         if choice != "run":
             return "OK, I won't run that." if choice == "cancel" else "Change the words, then press Enter."
         return self._work_on(heard.goal)
+
+    def _said_before(self, most=5, minutes=10):
+        """The last things that were said in this chat, for the one who has to understand a follow-up."""
+        said = [m for m in self.history.messages(self.chat, most) if time.time() - m["at"] < minutes * 60] if self.chat else []
+        return "\n".join(f"{'Assistant' if m['who'] == 'backflip' else 'Owner'}: {m['text'][:300]}" for m in said)
 
     # ---- what the agent can use besides the mouse and keyboard ----
     def recall(self, goal):
@@ -391,7 +423,6 @@ class Backflip:
 
     def _hear_answer(self, ended, understand_words, busy=None, hint='say "yes" or "no"'):
         """Listens for a short answer while a pop-up is open. Clicking always works too."""
-        from . import voice
 
         def understand(text):
             answer = understand_words(text)
@@ -411,14 +442,15 @@ class Backflip:
     def ask_carefully(self, question):
         """Asks before a step that may be hard to undo. A plain "yes" could be somebody else or a
         video, so the spoken answer also has to say what is being approved."""
-        from . import voice
         first = question.split("\n")[0].lower()
         word = "delete" if "recycle bin" in first or "delete" in first else "close" if "to close" in first else "do"
         hint = f'say "yes, {word} it" or "no"'
         if self.from_phone:
             return self._ask_phone(question, voice.yes_with(word), [(f"Yes, {word} it", True), ("No", False)]) is True
+        self.speaker.say(question)
         answer = self.app.ask(f"{question}\n\nI'm listening: {hint}.",
                               lambda ended: self._hear_answer(ended, voice.yes_with(word), hint=hint))
+        self.speaker.stop()
         self.app.set_note(self.usage.text())
         return answer is True
 
@@ -430,7 +462,6 @@ class Backflip:
 
     def ask_aloud(self, question, change=False):
         """Asks before sending in a chat, and other small steps. A plain "yes" is enough."""
-        from . import voice
         if self.from_phone:
             answer = self._ask_phone(question, voice.yes_no_or_change if change else voice.yes_or_no,
                                      [("Yes", True), ("No", False), *([("Stop", "stop")] if change else [])])
@@ -441,13 +472,14 @@ class Backflip:
 
         hint = ('I\'m listening: say "yes" or "no".' if not change else
                 'I\'m listening: say "yes", "send it", "no" or "stop". To change it, say "say that ..."')
+        self.speaker.say(question)
         answer = self.app.ask(f"{question}\n\n{hint}", listen)
+        self.speaker.stop()
         self.app.set_note(self.usage.text())
         return answer if change else answer is True
 
     def ask_text_aloud(self, question):
         """Asks for something in words. The owner can type it, or just say it."""
-        from . import voice
         gemini = self._gemini()
 
         def listen(ended, offer):
@@ -462,7 +494,10 @@ class Backflip:
             except Exception:
                 self.log.exception("failed: hearing the answer")
 
+        if not self.from_phone:
+            self.speaker.say(question)
         answer = self.app.ask_text(question, listen)
+        self.speaker.stop()
         self.app.set_note(self.usage.text())
         return answer
 
@@ -516,6 +551,8 @@ class Backflip:
                 self.studies.discard(switch)
             self._tell(f"About \"{question}\": {answer}", chat=chat)
             self.app.show_reply(answer, question)
+            if not phone and (self.waiting or not self._busy()):
+                self.speaker.say(answer)
             if phone:
                 self.phone.send(answer)
             self.app.set_note(self.usage.text())
@@ -622,6 +659,8 @@ class Backflip:
             plan = None if trial or name else self._plan(goal)
             if name:
                 reply, worked = self._run_steps(name, steps, run)
+            elif isinstance(plan, str):
+                reply, worked = plan, True
             elif plan:
                 reply, worked = self._run_plan(goal, plan, task, new_agent, new_hands, make_room)
             else:
@@ -635,20 +674,25 @@ class Backflip:
             self.app.set_note(self.usage.text())
 
     def _plan(self, goal):
-        """The tasks for a command with several jobs, or None when one agent on the screen can do it all."""
+        """The tasks for a command with several jobs, or None when one agent on the screen can do it all.
+        A text is the answer itself, when nothing has to be done."""
         earlier = []
-        if self.chat and refers_back(goal):  # "it" can mean something from the last hour of this chat
+        talk = may_be_talk(goal)
+        if self.chat and (refers_back(goal) or talk or self.live):  # "it" can mean something from the last hour of this chat
             said = [m for m in self.history.messages(self.chat, 7)[:-1] if time.time() - m["at"] < 3600]
             earlier = [("Backflip" if m["who"] == "backflip" else "Owner", m["text"]) for m in said]
-        if not earlier and not may_need_a_plan(goal):
+        if not earlier and not talk and not may_need_a_plan(goal):
             return None
         self.app.set_active("Planning  ·  Ctrl+Alt+Q stops")
         try:
-            tasks = Planner(self.provider, self.switch, self.taught(goal)).plan(goal, earlier)
+            planner = Planner(self.provider, self.switch, self.taught(goal))
+            tasks = planner.plan(goal, earlier)
         except ValueError as error:
             self.log.warning("planner: %s, so the computer agent gets the whole command", error)
             return None
-        self.log.info("planner: %s", [task.agent for task in tasks])
+        self.log.info("planner: %s", [task.agent for task in tasks] or "just an answer")
+        if not tasks:
+            return planner.reply
         if len(tasks) == 1 and tasks[0].agent == "computer" and not earlier:
             return None  # the owner's own words are better than the planner's
         return tasks
@@ -823,6 +867,10 @@ def check():
     if ON_WINDOWS:
         import sounddevice
         import uiautomation
+        import winrt.windows.graphics.imaging
+        import winrt.windows.media.ocr  # noqa: F401
+        from . import ocr
+        ocr.engine()  # writes in the log whether this Windows can do it
         sounddevice.query_devices()
         with uiautomation.UIAutomationInitializerInThread():
             uiautomation.GetRootControl().GetChildren()

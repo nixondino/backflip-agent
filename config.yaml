@@ -36,6 +36,9 @@ voice:
   languages: [en, ta]             # for the backup: English and Tamil
   live_minutes: 5                 # the Listen button turns itself off after this long without a command
   run_after_seconds: 4            # time to cancel after it shows what it heard
+  conversation_seconds: 2         # the same while the Listen button is on
+  speaker: ""                     # part of the name of a Windows voice, such as Heera, Ravi or Zira. Empty: it chooses an English one
+  speaking_rate: 0                # -10 is slowest, 10 is fastest
 
 # Apps it may open. A name like "whatsapp:" opens the installed app.
 apps:

@@ -56,6 +56,11 @@ exactly that name, clear is true, and it is a request for the assistant."""
 LIVE = """
 The microphone is always on, so this may also be other people talking, a phone call, a video or music.
 - for_me: true only if somebody is giving the computer assistant a request. False for anything else, and when in doubt."""
+BEFORE = """
+The conversation so far, only to understand what comes now:
+{}
+Something that goes on with this conversation, such as "and tomorrow?", "the second one" or "thanks", is for the assistant
+and makes sense. Write it in command as it was said, and do not answer it yourself."""
 LIVE_SCHEMA = {**SCHEMA, "properties": {**SCHEMA["properties"], "for_me": {"type": "boolean"}},
                "required": [*SCHEMA["required"], "for_me"]}
 ANSWER = """You listen to the owner of a Windows PC. Their computer assistant has just asked them:
@@ -81,6 +86,7 @@ NO = set("no nope nah don't not cancel never venam vendam venda".split())
 NO_TOO = set("do send it this that the message file now mind".split())
 STOP = ("stop", "stop it", "stop replying", "stop answering", "no stop")
 CHANGE = re.compile(r"\W*(?:no\W+)?(?:please\W+)?(say|tell|change|make|ask|write|reply|add)\b.*\w", re.IGNORECASE | re.DOTALL)
+muted = lambda: False  # noqa: E731. True while Backflip itself is speaking. main.py sets it
 FRAME = RATE // 20  # speech is found in steps of a twentieth of a second
 
 
@@ -136,6 +142,18 @@ def hear(ended, switch, wait_seconds, open_microphone=_open_microphone, longest=
     with open_microphone(lambda data, frames, when, status: arrived.put(bytes(data))):
         while not ended.is_set() and (speech or time.monotonic() < end):
             switch.check()
+            if muted():  # it must never hear its own voice, and take that for an answer
+                start = time.monotonic()
+                time.sleep(0.05)
+                while not arrived.empty():
+                    arrived.get()
+                rest, speech = b"", []
+                before.clear()
+                lately.clear()
+                if busy:
+                    busy.clear()
+                end += time.monotonic() - start
+                continue
             try:
                 rest += arrived.get(timeout=0.1)
             except queue.Empty:
@@ -318,9 +336,10 @@ def _upload(url, fields, wav, key):
         raise Unavailable("I couldn't reach Groq to understand the speech. Check the internet connection.") from error
 
 
-def understand(sound, settings, switch, gemini=None, count=lambda *said, **more: None, live=False, names=()):
-    """Returns what was said as a Heard. live means that the microphone stays on. names are the owner's shortcuts."""
-    system = SYSTEM + LIVE * live + (NAMES_TOO.format(", ".join(f'"{n}"' for n in names)) if names else "")
+def understand(sound, settings, switch, gemini=None, count=lambda *said, **more: None, live=False, names=(), before=""):
+    """Returns what was said as a Heard. live means that the microphone stays on. names are the owner's shortcuts.
+    before is what was said just now, to understand a follow-up."""
+    system = SYSTEM + LIVE * live + (BEFORE.format(before) if before else "") + (NAMES_TOO.format(", ".join(f'"{n}"' for n in names)) if names else "")
     if gemini and settings["engine"] == "gemini":
         try:
             answer = gemini.listen(system, _to_wav(sound), LIVE_SCHEMA if live else SCHEMA, switch)

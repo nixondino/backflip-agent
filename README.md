@@ -2,7 +2,7 @@
 
 A Windows desktop agent. You will give it a voice or text command, and it will look at the screen and use the mouse and keyboard to do the job. The full design is in [PLAN.md](PLAN.md).
 
-**Status: the first version is finished, and part 2 of the plan has started (phase 4 of 6: files and documents).** It follows typed and spoken commands using Gemini, with Groq as a backup. It can write in chats, attach files, and look things up.
+**Status: the first version is finished, and part 2 of the plan has started (phase 5 of 6: talking with it).** It follows typed and spoken commands using Gemini, with Groq as a backup. It can write in chats, attach files, and look things up.
 
 ## Set up
 
@@ -45,6 +45,20 @@ You can also refer to what was just said in the same chat, such as "now close it
 
 The files agent can write new `.txt` and `.md` files. It never changes or replaces a file that is there.
 
+### Talking with it
+
+Click **Listen** and have a conversation. Backflip listens, does or answers what you said, says the answer aloud, and listens again. You can go on from the last answer, such as "What's the weather in Chennai?", then "And tomorrow?", then "Save that in a file". It also just talks: ask what it did, what it can do, or have something explained.
+
+- **Voice: on / off** next to the box turns the spoken answers on or off, also for typed commands. Long answers are cut short, and the rest is on the screen.
+- `Ctrl+Alt+Space` skips what it is saying. `Ctrl+Alt+Q` stops everything.
+- While it speaks, the microphone is ignored. So it can never take its own voice for your "yes".
+- With **Listen** on, it starts 2 seconds after it shows what it heard, instead of 4 (`conversation_seconds` in `config.yaml`).
+- The voices are the ones in Windows, and the sound is made on your PC. To choose one, put a part of its name in `voice: speaker`. More voices: Windows Settings > Time & language > Speech.
+
+### Words in pictures
+
+Some apps and games tools do not tell Windows what is on their buttons. Then Backflip reads the words from the screen with the text reader of Windows, so that it can click on them exactly. It also reads scanned PDFs, photos and screenshots: "What is the total in bill.jpg?". This happens on your PC. It reads the languages that Windows has a text reader for, which is English for most PCs in India, and not Tamil.
+
 ### Websites
 
 For a command such as "Collect the 10 newest stories from news.ycombinator.com with their points, and save them as a table on my desktop", the browser agent opens a window of its own. It uses your Chrome, or Edge if Chrome does not open, with an empty profile in `data/browser`. So it is not signed in to your accounts, and your own browser stays as it is.
@@ -73,7 +87,7 @@ To only open a website or see search results, such as "open YouTube", it still u
 - It only works in the folders in `config.yaml`, never replaces a file, and only deletes after your yes, to the Recycle Bin.
 - Counts, sums and averages are worked out by code. When it writes from documents or from the web, a value that is not in them is refused.
 - **The text of a document that it reads goes to Google, or to Groq as the backup.** Lines that look like passwords, codes or card numbers are left out first. Do not ask it about papers that you want to keep fully private.
-- It cannot read scanned pages, files with a password, or the old `.doc`, `.xls` and `.ppt` kinds.
+- It reads up to 40 scanned pages of a PDF. It cannot read files with a password, or the old `.doc`, `.xls` and `.ppt` kinds.
 - It does not add to Excel files with charts, pictures or macros, because saving could damage them.
 
 ### Preferences

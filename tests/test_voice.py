@@ -254,7 +254,7 @@ def test_listen_button_runs_one_command_after_another(backflip, monkeypatch):
             return None
         return said.pop(0).encode()
 
-    def understand(sound, settings, switch, gemini, count, live, names):
+    def understand(sound, settings, switch, gemini, count, live, names, before):
         text = sound.decode()
         return voice.Heard(text, text, True, text != "blah")
 
@@ -278,7 +278,7 @@ def test_listen_button_runs_one_command_after_another(backflip, monkeypatch):
     assert pump(backflip, lambda: not backflip.worker.is_alive())
     assert ran[-1] == "typed one"
     assert pump(backflip, lambda: backflip.app.listen.cget("text") == "Listen") and not backflip.live
-    assert "I stopped listening" in backflip.app.output.get("1.0", "end")
+    assert pump(backflip, lambda: "I stopped listening" in backflip.app.output.get("1.0", "end"))
     backflip.app.card.close()
 
 
