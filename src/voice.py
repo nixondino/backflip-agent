@@ -37,6 +37,7 @@ computers inside Tamil sentences are normal, for example "Notepad open பண்
 - command: the same request in clear, simple English. Add nothing and leave nothing out. Keep names as they are,
   and keep any words to be typed or sent exactly as spoken.
 - If it starts by asking you to remember or forget something, start the command with "Remember:" or "Forget".
+- If it asks to make or change a shortcut, write the command as: New shortcut "name": first step; second step
 - Common requests: open an app, search, close an app, "send hello to my own chat", "message myself". The last two mean
   the owner's own chat, so write "my own chat" for both. Do not turn "my own chat" into "my mom chat" or "my phone chat".
 - clear: false if part of it was hard to hear, or if the request does not make sense for a computer assistant.
@@ -46,6 +47,10 @@ SCHEMA = {
     "properties": {"heard": {"type": "string"}, "command": {"type": "string"}, "clear": {"type": "boolean"}},
     "required": ["heard", "command", "clear"],
 }
+
+NAMES_TOO = """
+The owner has saved shortcuts with these names: {}. If the whole request is one of these names, then command is
+exactly that name, clear is true, and it is a request for the assistant."""
 
 # Added while the microphone stays on, because then it also hears other people and videos.
 LIVE = """
@@ -313,11 +318,12 @@ def _upload(url, fields, wav, key):
         raise Unavailable("I couldn't reach Groq to understand the speech. Check the internet connection.") from error
 
 
-def understand(sound, settings, switch, gemini=None, count=lambda *said, **more: None, live=False):
-    """Returns what was said as a Heard. live means that the microphone stays on."""
+def understand(sound, settings, switch, gemini=None, count=lambda *said, **more: None, live=False, names=()):
+    """Returns what was said as a Heard. live means that the microphone stays on. names are the owner's shortcuts."""
+    system = SYSTEM + LIVE * live + (NAMES_TOO.format(", ".join(f'"{n}"' for n in names)) if names else "")
     if gemini and settings["engine"] == "gemini":
         try:
-            answer = gemini.listen(SYSTEM + LIVE * live, _to_wav(sound), LIVE_SCHEMA if live else SCHEMA, switch)
+            answer = gemini.listen(system, _to_wav(sound), LIVE_SCHEMA if live else SCHEMA, switch)
             words, command = str(answer.get("heard") or "").strip(), str(answer.get("command") or "").strip()
             log.info("voice: gemini listened, clear: %s", answer.get("clear"))
             return Heard(words or command, command or words, bool(words and command and answer.get("clear")),

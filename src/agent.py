@@ -147,6 +147,7 @@ class State(TypedDict, total=False):
     tried: list
     worked: Any  # the last action, if the window changed after it
     reply: str
+    worked_out: bool  # the reply says that the goal was reached
 
 
 UNSENT = ("done NOT DONE: what you put in the chat is still not sent. If the owner asked to send it, press enter now. "
@@ -224,6 +225,7 @@ class Agent:
         self.hands, self.provider = hands, provider
         self.ask_text, self.show, self.max_steps = ask_text, show, max_steps
         self.tools, self.files, self.notes, self.lessons = tools, [], [], []
+        self.worked = False  # the last goal was reached
         self.system = SYSTEM.format(apps=", ".join(sorted(hands.apps)))
         graph = StateGraph(State)
         graph.add_node("look", self._look)
@@ -242,6 +244,7 @@ class Agent:
         self.lessons = self.tools.taught(goal) if self.tools else []
         state = self.graph.invoke({"goal": goal, "steps": [], "failures": 0, "unchanged": 0, "tried": []},
                                   {"recursion_limit": self.max_steps * 3 + 5})
+        self.worked = state.get("worked_out", False)
         return state["reply"]
 
     def _look(self, state):
@@ -327,7 +330,7 @@ class Agent:
                 return self._check(state, action["summary"])
             log.info("agent: said done, but something in the chat is not sent")
             if UNSENT in state["steps"]:
-                return {"reply": "It is in the chat box, but I have not sent it."}
+                return {"reply": "It is in the chat box, but I have not sent it.", "worked_out": True}
             return {"steps": [*state["steps"], UNSENT]}
         self.show(action.get("reason") or kind)
         step = _summary(action, state["seen"])
@@ -343,11 +346,11 @@ class Agent:
                     "failures": 0, "unchanged": 0, "tried": []}
         if kind == "study":
             self.tools.study(action["query"])
-            return {"reply": "I'm looking that up. I'll show you the answer when I have it."}
+            return {"reply": "I'm looking that up. I'll show you the answer when I have it.", "worked_out": True}
         try:
             self.hands.guide(action, state["seen"])
             if kind == "reply_for_me":
-                return {"reply": self.tools.reply_for_me(self.hands, action["name"].strip(), state["goal"], self.lessons)}
+                return {"reply": self.tools.reply_for_me(self.hands, action["name"].strip(), state["goal"], self.lessons), "worked_out": True}
             if kind == "find_file":
                 self.files = self.tools.find_file(action["name"])
                 names = "; ".join(f"{i}. {p.name} ({'folder ' * p.is_dir()}in {p.parent.name})" for i, p in enumerate(self.files, 1))
@@ -357,7 +360,7 @@ class Agent:
                 note = self.tools.command(self.hands, action, path)
                 step += f" {note}"
                 if action.get("finishes") is True and is_simple(state["goal"]) and not (self.hands.draft or self.hands.attached):
-                    return {"reply": note.removeprefix("Checked: ")}  # code has checked it, so the AI does not have to
+                    return {"reply": note.removeprefix("Checked: "), "worked_out": True}  # code has checked it, so the AI does not have to
             elif kind in ("attach_file", "send_file"):
                 path = self._file(action)
                 if kind == "send_file":
@@ -373,11 +376,11 @@ class Agent:
                 note = self.hands.perform(action, state["seen"])
                 step += f" {note}" if note else ""
                 if kind == "delete_message" and note.startswith("Checked: ") and is_simple(state["goal"]):
-                    return {"reply": note.removeprefix("Checked: ").capitalize()}
+                    return {"reply": note.removeprefix("Checked: ").capitalize(), "worked_out": True}
                 if kind == "send_message" and note and "left the box" in note:
                     if is_simple(state["goal"]):
                         who = "your own chat" if means_own_chat(action["name"]) else action["name"].strip()
-                        return {"reply": f"I sent the message to {who}."}
+                        return {"reply": f"I sent the message to {who}.", "worked_out": True}
                     step += " It is sent. If nothing else is left to do, use done now."
         except Declined:
             return {"reply": "You said no, so I stopped there."}
@@ -424,7 +427,7 @@ class Agent:
             return {"reply": f"{summary} I couldn't double-check this, so please have a look."}
         log.info("agent: checked the result: %s", done)
         if done is True:
-            return {"reply": summary}
+            return {"reply": summary, "worked_out": True}
         if any(s.startswith("done NOT DONE") for s in steps):
             return {"reply": f"I don't think that worked. {why}"}
         return {"steps": [*steps, f"done NOT DONE: a check says it is not finished: {why}"]}

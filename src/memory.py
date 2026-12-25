@@ -23,7 +23,7 @@ def _words(text):
 def write_index(vault):
     """The front page of the vault, with links to every note."""
     text = "# Backflip\n"
-    for title, folder in (("Things you taught Backflip", "Taught"), ("Things Backflip has looked up", "Learned")):
+    for title, folder in (("Your shortcuts", "Shortcuts"), ("Things you taught Backflip", "Taught"), ("Things Backflip has looked up", "Learned")):
         names = sorted(p.stem for p in (vault / folder).glob("*.md"))
         if names:
             text += f"\n{title}:\n\n" + "\n".join(f"- [[{n}]]" for n in names) + "\n"

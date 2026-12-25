@@ -207,7 +207,7 @@ class Phone:
             self.send("I got this too late, so I did not do it. Send it again if you still want it.")
         elif command in ("start", "help"):
             self.send("Send me what you want done on your PC, as text or as a voice message. I ask here before I send or "
-                      "delete anything. Send /stop to stop me.")
+                      "delete anything. Send /shortcuts to see your shortcuts, and /stop to stop me.")
         elif message.get("voice"):
             if message["voice"].get("duration", 0) > 60:
                 self.send("That is too long. Please keep it under a minute.")

@@ -91,6 +91,20 @@ Start a command with "Remember", typed or spoken, and it keeps your words for ev
 
 Lessons are saved in `vault/Taught`, and go to the AI together with your commands. It does not save anything that looks like a password, code or card number. A lesson cannot switch off the questions it asks before sending, deleting and other risky steps.
 
+### Saved shortcuts
+
+Give a few commands a name, then say, type or text only that name to run them all:
+
+- `New shortcut "start work": open Chrome; open Obsidian; set the volume to 30`
+- `When I say "good night", close Chrome and mute the sound` does the same in other words
+- `Show my shortcuts` lists them. On the phone, `/shortcuts` works too
+- `Change the shortcut "start work": open Notepad` replaces its steps
+- `Delete the shortcut "start work"` removes it
+
+It shows you the steps before it saves or removes a shortcut. Use `;` or "then" between steps. If a step contains a message to send, put a `;` after it. The steps run in order, and it stops at the first one that does not work or that you say no to. It still asks before every send, delete and close, each time. A shortcut has up to 10 steps, and cannot run another shortcut. Each step uses about 2 to 5 of the free AI requests (an estimate).
+
+Shortcuts are notes in `vault/Shortcuts`, so you can also edit the steps in Obsidian. Their names go to Google with your voice recordings, so that it recognises them.
+
 ## Test it
 
 | Do this | You should see |

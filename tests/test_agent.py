@@ -626,3 +626,15 @@ def test_what_was_there_before_does_not_count_as_done():
     Agent(hands, ai, lambda q: "", lambda s: None).run("insert a Part")
     assert "your steps had no effect" in ai.prompts[3]
     assert len(work("open notepad", opening, DONE)[2].prompts) == 2  # nothing extra for this
+
+
+def test_it_knows_whether_the_goal_was_reached():
+    def worked(ai, hands=None):
+        agent = Agent(hands or FakeHands(), ai, lambda q: "", lambda s: None, 4)
+        agent.run("test goal")
+        return agent.worked
+
+    assert worked(FakeAI(CLICK, DONE))
+    assert not worked(FakeAI(CLICK))  # too many steps
+    assert not worked(FakeAI(CLICK), FakeHands(Declined("no")))
+    assert not worked(FakeAI(DONE, verdicts=[False, False]))

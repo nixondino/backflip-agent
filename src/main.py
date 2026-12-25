@@ -15,6 +15,7 @@ from .phone import Phone, PhoneError, save_token
 from .providers import ProviderError, make_provider
 from .research import Researcher
 from .safety import MOVED, Blocklist, Stopped, StopSwitch
+from .shortcuts import Shortcuts
 from .ui import App
 from .usage import Usage
 from .windows import ON_WINDOWS, active_window, already_open, go_to_last_used, set_app_id, set_dpi_aware
@@ -32,7 +33,7 @@ class Backflip:
         self.worker = None
         self.usage = Usage(self.config)
         self.provider = None  # made on the first command, then kept
-        self.memory, self.lessons = Memory(), Lessons()
+        self.memory, self.lessons, self.shortcuts = Memory(), Lessons(), Shortcuts()
         self.studies = set()  # the stop switches of searches running in the background
         self.app = App(self.on_command, self.stop, self.on_test,
                        self.config["confirm"]["timeout_seconds"], self.on_live, self.on_phone)
@@ -120,7 +121,8 @@ class Backflip:
     def on_phone_voice(self, sound):
         def work():
             from . import voice
-            heard = voice.understand(sound, self.config["voice"], self.switch, self._gemini(), self.usage.count)
+            heard = voice.understand(sound, self.config["voice"], self.switch, self._gemini(), self.usage.count,
+                                     names=self.shortcuts.names())
             if not heard.words:
                 return "I couldn't make out any words. Please try again."
             self.app.say(f"Phone: {heard.command}")
@@ -282,7 +284,8 @@ class Backflip:
         from . import voice
         self.app.set_active("Working out what you said")
         gemini = self._gemini()
-        heard = voice.understand(sound, self.config["voice"], self.switch, gemini, self.usage.count, live)
+        heard = voice.understand(sound, self.config["voice"], self.switch, gemini, self.usage.count, live,
+                                 names=self.shortcuts.names())
         self.app.set_note(self.usage.text())
         if live and not (heard.words and heard.for_me):
             self.log.info("voice: talk that was not for me")  # never what was said
@@ -446,11 +449,14 @@ class Backflip:
 
     def _work_on(self, goal, trial=None):
         """Does what the user asked. In a test run, the trial answers the questions instead of the user."""
+        name, steps = None, [goal]
         if not trial:
-            reply = self.lessons.answer(goal, self.ask_aloud)
+            reply = (self.shortcuts.answer(goal, self.ask_aloud, self.ask_text_aloud)
+                     or self.lessons.answer(goal, self.ask_aloud))
             if reply:
-                self.log.info("lessons: answered")
+                self.log.info("lessons or shortcuts: answered")
                 return f"Backflip: {reply}"
+            name, steps = self.shortcuts.find(goal) or (None, [goal])
         self.app.set_active("Getting ready  ·  Ctrl+Alt+Q stops")
         from .actions import Hands
         from .agent import Agent
@@ -468,11 +474,17 @@ class Backflip:
             drawings.append(what)
             self.app.draw(*what)
 
-        hands = Hands(self.switch, self.blocklist, trial.ask if trial else self.ask_carefully, self._apps(), draw=draw,
-                      move_banner=self.app.move_banner, ask_aloud=None if trial else self.ask_aloud,
-                      one_window=self.config["one_window"])
-        agent = Agent(hands, self.provider, trial.ask_text if trial else self.ask_text_aloud, show,
-                      self.config["ai"]["max_steps"], self)
+        apps = self._apps()
+
+        def run(goal):
+            """Does one command. Returns (the reply, whether it worked)."""
+            hands = Hands(self.switch, self.blocklist, trial.ask if trial else self.ask_carefully, apps, draw=draw,
+                          move_banner=self.app.move_banner, ask_aloud=None if trial else self.ask_aloud,
+                          one_window=self.config["one_window"])
+            agent = Agent(hands, self.provider, trial.ask_text if trial else self.ask_text_aloud, show,
+                          self.config["ai"]["max_steps"], self)
+            return agent.run(goal), agent.worked
+
         window = active_window()
         in_the_way = not window or window.pid == os.getpid()
         if in_the_way:
@@ -485,7 +497,7 @@ class Backflip:
                 window = active_window()
                 if window and window.pid != os.getpid():
                     break
-            reply = agent.run(goal)
+            reply = self._run_steps(name, steps, run) if name else run(goal)[0]
             if drawings:
                 self.app.show_reply(reply)
             return f"Backflip: {reply}"
@@ -493,6 +505,20 @@ class Backflip:
             if in_the_way and not drawings and not trial:  # our window would cover what was marked
                 self.app.bring_back()
             self.app.set_note(self.usage.text())
+
+    def _run_steps(self, name, steps, run):
+        """Runs a shortcut. A step can need the one before it, so it stops at the first that does not work."""
+        done = []
+        for number, step in enumerate(steps, 1):
+            self.switch.check()
+            self.app.say(f"Step {number} of {len(steps)}: {step}")
+            reply, worked = run(step)
+            self.log.info("shortcut: step %s of %s worked: %s", number, len(steps), worked)
+            done.append(f"{number}. {reply}")
+            if not worked:
+                left = f" I left out the {len(steps) - number} after it." if number < len(steps) else ""
+                return f'"{name}" stopped at step {number} of {len(steps)}.{left}\n' + "\n".join(done)
+        return f'"{name}" is done.\n' + "\n".join(done)
 
     def on_test(self, name):
         if name == "stop":
@@ -566,6 +592,7 @@ class Backflip:
         missing = [name.title() for name, found in keys.items() if not found]
         self.app.say("Type what you want done, or hold Ctrl+Alt+Space and say it.")
         self.app.say('To teach me, start with "Remember", such as "Remember: to do X, first do Y".')
+        self.app.say('To save steps under a name: New shortcut "start work": open Chrome; open Obsidian')
         if missing:
             self.app.say(f"No {' or '.join(missing)} key in .env yet. Commands need the Gemini key.")
         threading.Thread(target=self._resume_phone, daemon=True).start()

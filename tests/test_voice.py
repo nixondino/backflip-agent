@@ -254,7 +254,7 @@ def test_listen_button_runs_one_command_after_another(backflip, monkeypatch):
             return None
         return said.pop(0).encode()
 
-    def understand(sound, settings, switch, gemini, count, live):
+    def understand(sound, settings, switch, gemini, count, live, names):
         text = sound.decode()
         return voice.Heard(text, text, True, text != "blah")
 
@@ -294,7 +294,7 @@ def test_ways_listening_ends(backflip, monkeypatch, how):
                 return None
             switch.check()
 
-    def understand(*args):
+    def understand(*args, **more):
         raise ProviderError("The free limit is reached.")
 
     monkeypatch.setattr(voice, "hear", hear)
@@ -311,7 +311,7 @@ def test_ways_listening_ends(backflip, monkeypatch, how):
 
 def test_silence_is_not_sent(backflip, monkeypatch):
     monkeypatch.setattr(voice, "record", lambda let_go, switch: b"")
-    monkeypatch.setattr(voice, "understand", lambda *a: pytest.fail("sent silence"))
+    monkeypatch.setattr(voice, "understand", lambda *a, **more: pytest.fail("sent silence"))
     backflip.on_talk(True)
     backflip.on_talk(False)
     assert pump(backflip, lambda: backflip.app.card.window)

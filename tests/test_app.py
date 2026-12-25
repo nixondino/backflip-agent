@@ -245,3 +245,36 @@ def test_typing_on_the_pc_does_not_answer_on_the_phone(backflip, monkeypatch):
     backflip.on_command("x")
     assert pump(backflip, lambda: not backflip.worker.is_alive())
     assert sent == []
+
+
+def test_a_shortcut_runs_its_steps_and_stops_at_a_failure(backflip, monkeypatch, tmp_path):
+    import src.agent
+    from src.shortcuts import Shortcuts
+    ran = []
+
+    class FakeAgent:
+        def __init__(self, *args):
+            pass
+
+        def run(self, goal):
+            ran.append(goal)
+            self.worked = goal != "open Paint"
+            return f"did {goal}" if self.worked else "You said no, so I stopped there."
+
+    sent = connect_phone(backflip, monkeypatch)
+    monkeypatch.setattr(src.agent, "Agent", FakeAgent)
+    monkeypatch.setattr(backflip, "provider", type("P", (), {"providers": []})())
+    monkeypatch.setattr(backflip, "shortcuts", Shortcuts(tmp_path))
+    monkeypatch.setattr(backflip, "_apps", dict)
+    monkeypatch.setattr(backflip, "ask_aloud", lambda q: True)
+    for command in ("New shortcut good day: open Chrome; open Notepad", "New shortcut bad day: open Chrome; open Paint; open Notepad"):
+        backflip.on_phone_text(command)
+        assert pump(backflip, lambda: not backflip.worker.is_alive())
+    assert not ran
+    backflip.on_phone_text("Good day")
+    assert pump(backflip, lambda: not backflip.worker.is_alive(), 10)
+    assert ran == ["open Chrome", "open Notepad"] and sent[-1][1]["text"].startswith('"good day" is done')
+    backflip.on_command("bad day")
+    assert pump(backflip, lambda: not backflip.worker.is_alive(), 10)
+    assert ran[2:] == ["open Chrome", "open Paint"]
+    assert pump(backflip, lambda: "stopped at step 2 of 3. I left out the 1 after it" in backflip.app.output.get("1.0", "end"))

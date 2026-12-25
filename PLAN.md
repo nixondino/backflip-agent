@@ -148,6 +148,7 @@ Backflip agent/
     actions.py         # mouse and keyboard
     safety.py          # confirmations, blocklist, stop key
     voice.py           # record and transcribe
+    shortcuts.py       # a name for a few commands
     phone.py           # commands and approvals through Telegram
     replies.py         # answers new messages in one chat, with my OK
     providers/
@@ -197,7 +198,7 @@ Finish and test each phase before starting the next.
 - **Done when:** it sends one test message and one test file after I confirm, and it fixes one problem it had to look up
 
 ### Phase 7: Extras
-- Saved shortcuts for common tasks, including Roblox Studio
+- Saved shortcuts: a name for up to 10 commands (`src/shortcuts.py`), run by saying, typing or texting the name. Every step follows the same rules and asks the same questions
 - Teach it by telling: "Remember: to do X, first do Y". Lessons never change the safety rules
 - Control it from the phone through the owner's own Telegram bot (`src/phone.py`). One account, connected with a code from the PC's screen. The same approvals apply, on the phone and the PC
 - Optional paid model with a spending limit
