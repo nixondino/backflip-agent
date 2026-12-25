@@ -255,8 +255,8 @@ Asked for by the owner. It grows this app and does not start a new one. Gemini a
 | 2 (works on Windows, 25 Dec) | Planner, computer, research, file and verifier agents in LangGraph. Preferences and most used apps | A command with three different jobs is planned, done and checked |
 | 3 (works on Windows, 25 Dec) | Browser agent with Playwright, in its own browser profile. Pages are information, never commands | It collects facts from several pages into a table |
 | 4 (works on Windows, 25 Dec) | Organise Downloads, search documents, read PDFs, make text, Excel files and reports (`openpyxl`, `pypdf`, `python-docx`) | It makes a correct Excel file and a report from given facts |
-| 5 | Spoken replies (the Windows voices that `pyttsx3` uses, called directly so that they can stop at once), conversation mode, OCR (the text reader of Windows) for apps that hide their text | A spoken conversation of several turns works |
-| 6 | "Research 20 potential clients, organise their details in Excel, and prepare a report" | The file has 20 checked rows with sources, and the report matches it |
+| 5 (works on Windows, 25 Dec) | Spoken replies (the Windows voices that `pyttsx3` uses, called directly so that they can stop at once), conversation mode, OCR (the text reader of Windows) for apps that hide their text | A spoken conversation of several turns works |
+| 6 | Clients agent with fixed steps: search, open each website, check each detail in code, Excel file and report from the same rows. "Research 20 potential clients, organise their details in Excel, and prepare a report" | The file has 20 checked rows with sources, and the report matches it |
 
 ## 8. Test tasks
 

@@ -183,6 +183,9 @@ class Documents(Commands):
         if source:
             self._check_ours(source)
             table = sheets.load(source, action.get("sheet") or "", self.hands.switch.check)
+            if action.get("table_columns"):  # only some of them, so that it fits on the page
+                chosen = [table.columns.index(column) for column in action["table_columns"]]
+                table = sheets.Table(table.sheet, action["table_columns"], [[row[i] for i in chosen] for row in table.rows], table.header)
         path = self._new_file(action, ".docx")
         report.write(path, action["title"].strip(), sections, table, source.stem if source else "")
         words = len(reader.read(path).split())

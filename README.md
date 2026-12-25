@@ -2,7 +2,7 @@
 
 A Windows desktop agent. You will give it a voice or text command, and it will look at the screen and use the mouse and keyboard to do the job. The full design is in [PLAN.md](PLAN.md).
 
-**Status: the first version is finished, and part 2 of the plan has started (phase 5 of 6: talking with it).** It follows typed and spoken commands using Gemini, with Groq as a backup. It can write in chats, attach files, and look things up.
+**Status: the first version is finished, and part 2 of the plan has started (phase 6 of 6: finding clients).** It follows typed and spoken commands using Gemini, with Groq as a backup. It can write in chats, attach files, and look things up.
 
 ## Set up
 
@@ -37,6 +37,7 @@ For a command with several jobs, such as "Find today's weather in Chennai, save 
 
 - The **planner** splits it into tasks, and the window shows the plan on the right.
 - The **research** agent finds facts on the web, the **files** agent works with folders and files, the **browser** agent works inside websites, and the **computer** agent does everything on the screen. Later tasks can use the results of earlier ones.
+- The **clients** agent finds businesses that could become your clients, and makes the Excel file and the report.
 - The **verifier** checks at the end that nothing was forgotten. When a task fails or something is missing, the planner makes a new plan for the rest, at most twice. A task that is done is not done again.
 
 Every task follows the same rules and asks the same questions. When you say no, it stops there. A clear single job, such as "open Notepad", skips the planner, so it stays fast. Planning and the last check use about 2 extra AI requests.
@@ -52,7 +53,7 @@ Click **Listen** and have a conversation. Backflip listens, does or answers what
 - **Voice: on / off** next to the box turns the spoken answers on or off, also for typed commands. Long answers are cut short, and the rest is on the screen.
 - `Ctrl+Alt+Space` skips what it is saying. `Ctrl+Alt+Q` stops everything.
 - While it speaks, the microphone is ignored. So it can never take its own voice for your "yes".
-- Talk that is not meant for Backflip is ignored. In the 45 seconds after an answer it may ask "Was that for me?" instead. Say yes or no.
+- Talk that is not meant for Backflip is ignored. In the 45 seconds after an answer or after you press **Listen**, and when you say something again, it asks "Was that for me?" instead. Say yes or no.
 - When Groq's web search fails, it tries again, and then uses its own browser window. If that fails too, it says so, and the task is not shown as Completed.
 - With **Listen** on, it starts 2 seconds after it shows what it heard, instead of 4 (`conversation_seconds` in `config.yaml`).
 - The voices are the ones in Windows, and the sound is made on your PC. To choose one, put a part of its name in `voice: speaker`. More voices: Windows Settings > Time & language > Speech.
@@ -72,6 +73,17 @@ For a command such as "Collect the 10 newest stories from news.ycombinator.com w
 - It follows links on pages. It asks before it opens an address that you did not name and that was not on a page. Sites on the blocked list are left at once, unread.
 
 To only open a website or see search results, such as "open YouTube", it still uses your normal browser. The settings are under `browser` in `config.yaml`.
+
+### Finding clients
+
+"Research 20 potential clients for my AI automation freelancing business, organize their details in Excel, and prepare a report". If you did not say which kinds of businesses and which place, it asks. You can also answer "you choose".
+
+- It searches the web in its own browser window, opens the website of each business, and keeps those that fit and show an email address or phone number. This takes about half a minute for each website, so 20 clients can take 10 to 20 minutes and about 60 of the free AI requests. You can go on working, and `Ctrl+Alt+Q` stops it.
+- The name, place, email address and phone number are compared with the text of the website by code. The sentence "From their website" is too. The idea for them and the score (1 to 5) are the AI's opinion.
+- The Excel file and the Word report go in Documents, or in the folder you name. The report is written from the same rows, and both are read back to check that they agree.
+- When it finds fewer than you asked for, it says so. The most it does at once is 50.
+- If Google and Bing both ask if you are a robot, it does not answer that. It uses the search of Groq, and if that does not work either, you can do the check yourself in its window.
+- It never writes to a business and never fills in a contact form for this. Read a website yourself before you write to somebody.
 
 ### Files and documents
 

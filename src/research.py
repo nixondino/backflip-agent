@@ -54,14 +54,24 @@ class Researcher:
             return answer + ("\n\nSources: " + ", ".join(sources[:3]) if sources else "")
         return answer + "\n\n(I couldn't search the web, so this is from the AI's own knowledge.)"
 
-    def _search(self, question, switch, rules):
+    def addresses(self, question, switch):
+        """The web addresses that a search gives. Several searches in a row can go over the limit for one minute, so it waits then."""
+        for tries_left in (2, 1, 0):
+            try:
+                return self._search(question, switch, "You find websites. List the full web address of each one.", most=30)[1]
+            except (ProviderError, ValueError, KeyError) as error:
+                if not tries_left or not str(error).startswith("error 429"):
+                    raise NotSearched("I couldn't search the web just now.") from error
+                switch.sleep(30)
+
+    def _search(self, question, switch, rules, most=5):
         """Now and then the model does not search, and Groq answers with an error. Asking again normally helps."""
         first, backup = self.settings["model"], self.settings.get("backup")
         models = [first, first, backup] if backup else [first, first]
         while models:
             model = models.pop(0)
             try:
-                return self._search_with(model, question, switch, rules)
+                return self._search_with(model, question, switch, rules, most)
             except NoKey:
                 raise
             except (ProviderError, ValueError, KeyError) as error:
@@ -71,7 +81,7 @@ class Researcher:
                     raise
                 log.info("research: %s did not search, so I ask again: %s", model, error)
 
-    def _search_with(self, model, question, switch, rules):
+    def _search_with(self, model, question, switch, rules, most):
         key = os.getenv("GROQ_API_KEY", "").strip()
         if not key:
             raise NoKey("Searching needs the Groq key.")
@@ -98,4 +108,4 @@ class Researcher:
         visited = json.dumps(message.get("executed_tools") or [])
         if "http" in visited:
             urls = [u for u in urls if u.rstrip("/.,") in visited] or re.findall(r"https?://[^\s\"'<>)\]\\]+", visited)
-        return body.strip(" *\n#"), list(dict.fromkeys(u.rstrip(".,") for u in urls))[:5]
+        return body.strip(" *\n#"), list(dict.fromkeys(u.rstrip(".,") for u in urls))[:most]

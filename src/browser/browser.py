@@ -19,7 +19,7 @@ from ..safety import _has_word
 log = logging.getLogger("backflip")
 READER = (Path(__file__).parent / "reader.js").read_text(encoding="utf-8")
 SEARCH = {"google": "https://www.google.com/search?q=", "bing": "https://www.bing.com/search?q="}
-ROBOT_CHECK = re.compile(r"captcha|are you (?:a )?(?:human|robot)|not a robot|unusual traffic|verify you are human|just a moment", re.IGNORECASE)
+ROBOT_CHECK = re.compile(r"captcha|are you (?:a )?(?:human|robot)|not a robot|unusual traffic|verify you are human|solve the challenge|just a moment", re.IGNORECASE)
 PART = 9000  # letters of a page that go to the AI at once
 
 

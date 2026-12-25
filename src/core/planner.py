@@ -3,7 +3,7 @@ import datetime
 import re
 from dataclasses import dataclass
 
-AGENTS = {"computer": "Computer", "browser": "Browser", "research": "Research", "files": "Files"}
+AGENTS = {"computer": "Computer", "browser": "Browser", "research": "Research", "files": "Files", "clients": "Clients"}
 MOST_TASKS = 8
 SCHEMA = {
     "type": "object",
@@ -24,6 +24,8 @@ Split the owner's command into the fewest tasks that do it, in the right order. 
 - research: finds facts on the web without the screen, and gives them to the later tasks. One question for each task.
 - files: works with folders, files and documents, without the screen. Makes, finds, renames, moves and deletes them, sorts a folder such as Downloads and undoes that,
   searches inside documents, reads PDF, Word, Excel and text files and answers questions about them, makes Excel files, tidies and adds to them, and writes text files and Word reports.
+- clients: finds businesses that could become clients, customers or leads of the owner, or a list of businesses with their contact details. It searches, checks each one on its
+  own website, and makes the Excel file and the report by itself, so all of that is one task. Say how many, which kinds and which place only if the owner did. It asks for what is missing.
 
 Or just talk. When the owner only says something or asks a question that you can answer well from the conversation, from the date and time below, or
 from general knowledge that does not change, give no tasks and put the answer in reply. This is for greetings, thanks, what you did before,
@@ -42,6 +44,7 @@ How to plan:
 - For a list or table of things from the web, for a certain website that has to be read, and for forms, use browser. Collecting and saving the table is one browser task, and its table is an Excel file.
 - Reading several documents, or making one file from them, is one files task. A report about a table that an earlier task saves is a files task: name that file in it.
 - When facts have to be typed into an app that the owner named, use computer for that. When the owner wants a text file, an Excel file or a report, or did not name an app, use files. Only opening a file to see it is for computer.
+- "What does bill.jpg say?" and other questions about the words in a photo, scan or document file are for files. It reads them without opening them.
 - Keep the owner's names, numbers and quoted words exactly. A task must be clear by itself, without words such as "it" or "that".
 - When a task needs the result of an earlier task, say so: "write the result of task 1 in a new text file named Weather on the desktop".
 - Never add anything the owner did not ask for. Do not add tasks that check, save, close or tidy up. Never make up the words of a message.
@@ -71,10 +74,13 @@ DOCUMENTS = re.compile(r"\b(?:organi[sz]e|sort(?:ing)?|tidy|clean up|undo|pdfs?|
                        re.IGNORECASE)
 
 
+CLIENTS = re.compile(r"\b(?:clients?|customers?|leads|prospects|businesses|companies)\b", re.IGNORECASE)
+
+
 def may_need_a_plan(goal):
     """False for a command that is clearly one job. That saves a request."""
     words = own_words(goal)
-    return bool(SEVERAL.search(words) or WEBSITES.search(words) or DOCUMENTS.search(words))
+    return bool(CLIENTS.search(words) or SEVERAL.search(words) or WEBSITES.search(words) or DOCUMENTS.search(words))
 
 
 TALK = re.compile(r"\W*(?:hi|hey|hello|thanks?|thank you|good (?:morning|afternoon|evening|night)|who|what|what's|whats|when|why|which|how|is|are|was|were|did|does|do you|"

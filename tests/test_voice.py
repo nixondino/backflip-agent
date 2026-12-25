@@ -269,6 +269,7 @@ def test_listen_button_runs_one_command_after_another(backflip, monkeypatch):
     monkeypatch.setattr(voice, "understand", understand)
     monkeypatch.setattr(backflip, "provider", type("P", (), {"providers": []})())
     monkeypatch.setattr(backflip, "_work_on", work_on)
+    monkeypatch.setattr("src.main.PROBABLY_FOR_ME", 0)
     backflip.app.listen.invoke()
     assert pump(backflip, lambda: backflip.app.listen.cget("text") == "Stop listening")
     assert pump(backflip, lambda: heard_by and backflip.waiting)

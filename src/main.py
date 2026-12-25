@@ -44,6 +44,8 @@ STEP_NAMES = {
 SPEAK = "speak"  # the name of the setting in the history file
 STOP_LISTENING = re.compile(r"\W*(?:please\W+)?(?:stop|quit|end|turn off)\W+(?:the\W+)?listening\b", re.IGNORECASE)
 
+PROBABLY_FOR_ME = 45  # seconds after an answer, or after Listen is pressed, in which talk is probably meant for Backflip
+
 
 class Backflip:
     def __init__(self, window=None):
@@ -71,6 +73,7 @@ class Backflip:
         self.talk_key = listen_while_held(self.config["hotkeys"]["talk"],
                                           lambda: self.on_talk(True), lambda: self.on_talk(False))
         self.let_go = threading.Event()  # set when the talk key is released
+        self.ignored = []  # when it heard talk that seemed not meant for it
         self.follow_up_until = 0  # just after an answer, what is said is probably meant for Backflip
         self.live = self.waiting = False  # listening is on, and it is waiting for somebody to speak
         self.typed, self.end_wait = None, threading.Event()  # typed is what to do instead of listening
@@ -329,6 +332,7 @@ class Backflip:
         """Hears one command after another until it is turned off."""
         limit, failed, answered = self.config["voice"]["live_minutes"] * 60, 0, False
         end = time.monotonic() + limit
+        self.follow_up_until, self.ignored = time.monotonic() + PROBABLY_FOR_ME, []
         self.app.say("I'm listening. Just speak, and stop for a moment when you have finished. You can also ask me something, and go on from my answer.")
         try:
             while self.live:
@@ -340,7 +344,7 @@ class Backflip:
                     while self.speaker.sounding() and not self.end_wait.is_set():
                         self.switch.sleep(0.05)
                 if answered:
-                    self.follow_up_until, answered = time.monotonic() + 45, False
+                    self.follow_up_until, answered = time.monotonic() + PROBABLY_FOR_ME, False
                 self.app.set_active("Listening  ·  just speak. Ctrl+Alt+Q turns this off")
                 if not self.live:  # it was turned off just now
                     break
@@ -387,9 +391,14 @@ class Backflip:
                                  names=self.shortcuts.names(), before=self._said_before() if live else "")
         self.app.set_note(self.usage.text())
         title = None
-        if live and heard.words and not heard.for_me and time.monotonic() < self.follow_up_until and len(heard.words.split()) <= 12:
-            # Just after an answer it is probably a follow-up, so ask instead of ignoring it. Only once after each answer.
-            self.log.info("voice: maybe a follow-up, so I ask")
+        if live and heard.words and not heard.for_me:
+            now = time.monotonic()
+            self.ignored = [at for at in self.ignored if now - at < 60] + [now]
+        if live and heard.words and not heard.for_me and len(heard.words.split()) <= 25 and (now < self.follow_up_until or len(self.ignored) >= 2):
+            # Just after an answer or after pressing Listen it is probably for Backflip, and so is something that is
+            # said again. So ask instead of ignoring it, but only once each time.
+            self.log.info("voice: maybe for me, so I ask")
+            self.ignored = []
             heard.clear, heard.for_me, title = False, True, "Was that for me?"
             self.follow_up_until = 0
         if live and not (heard.words and heard.for_me):
@@ -717,6 +726,7 @@ class Backflip:
         """Gives each task to its agent. Returns (the reply, whether everything was done)."""
         from .agents.computer_agent import Agent
         from .agents.browser_agent import BrowserAgent
+        from .agents.clients_agent import ClientsAgent
         from .agents.file_agent import FileAgent
         from .agents.research_agent import ResearchAgent
         from .core.executor import Team
@@ -761,7 +771,18 @@ class Backflip:
                 self.history.add_step(saved, "Searched the web")
             return *ResearchAgent(self._researcher(), self.switch).run(text, background if results else ""), False
 
-        agents = {"computer": on_screen, "files": in_files, "research": on_the_web, "browser": in_browser}
+        def for_clients(text, background, results):
+            def show(step):
+                self.app.set_status(EXECUTING)
+                self.app.step(step)
+                self.app.set_active(f"{step[:70]}  ·  Ctrl+Alt+Q stops")
+                if saved:
+                    self.history.add_step(saved, step.split(" for ")[0] if step.startswith("Searching") else "Checked a website" if "Checking" in step else step)
+
+            agent = ClientsAgent(self.provider, self.browser, self._researcher(), self.documents, new_hands(), self.ask_text_aloud, show, self.taught(goal))
+            return agent.run(text, own_words(goal))
+
+        agents = {"computer": on_screen, "files": in_files, "research": on_the_web, "browser": in_browser, "clients": for_clients}
         planner = Planner(self.provider, self.switch, self.taught(goal))
         return Team(planner, Verifier(self.provider, self.switch), agents, self.switch, show).run(goal, plan)
 

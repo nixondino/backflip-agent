@@ -442,3 +442,22 @@ def test_a_follow_up_that_it_is_not_sure_about(backflip, monkeypatch, yes):
     pump(backflip, lambda: False, 0.1)
     assert titles_shown.count("Was that for me?") == 1 and ran == (["first", "and tomorrow"] if yes else ["first"])
     backflip.app.card.close()
+
+
+def test_finding_clients_goes_to_its_own_agent(backflip, slow, monkeypatch):
+    from src.agents import clients_agent
+    app = backflip.app
+
+    def run(self, task, owner):
+        self.show("Searching for gyms")
+        self.show("Found 0 of 20. Checking lotus.example")
+        return "I found only 7 of the 20 clients you wanted", False, True
+
+    monkeypatch.setattr(clients_agent.ClientsAgent, "run", run)
+    provider = Planned(("clients", "Research 20 potential clients"))
+    monkeypatch.setattr(backflip, "provider", provider)
+    backflip.on_command("Research 20 potential clients, organize them in Excel, and prepare a report")
+    assert pump(backflip, lambda: app.output.bubbles and "only 7 of the 20" in app.output.bubbles[-1].text()) and idle(backflip)
+    assert pump(backflip, lambda: "Idle" in app.status.text())  # fewer than wanted is not Completed
+    assert len(provider.asked) == 1  # and it is not started again
+    assert backflip.history.last_task(app._chat)[1] == ["Searching", "Checked a website"]

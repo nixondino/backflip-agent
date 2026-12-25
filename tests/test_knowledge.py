@@ -118,3 +118,16 @@ def test_no_answer_at_all(tmp_path, monkeypatch):
     r.provider.decide = lambda *a, **k: {}
     with pytest.raises(ProviderError):
         r.look_up("Why?", StopSwitch())
+
+
+def test_many_searches_wait_for_the_limit(tmp_path, monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "k")
+    slept, answers = [], [429, 429, 200]
+    monkeypatch.setattr(StopSwitch, "sleep", lambda self, seconds: slept.append(seconds))
+
+    def post(url, body, headers):
+        status = answers.pop(0)
+        return status, {"choices": [{"message": {"content": "Sources: " + " ".join(f"https://a{i}.in/" for i in range(9))}}]} if status == 200 else {"error": {"message": "limit"}}, {}
+
+    found = Researcher({"model": "small", "backup": "big"}, FakeAI(), Memory(tmp_path), post=post).addresses("gyms", StopSwitch())
+    assert len(found) == 9 and slept == [30]
