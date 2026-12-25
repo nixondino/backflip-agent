@@ -521,3 +521,25 @@ def test_a_window_with_nothing_to_see_does_not_end_the_task(desk, monkeypatch):
     monkeypatch.setattr(desk.system, "active_window", lambda: hidden)
     with pytest.raises(Refused, match="nothing to see"):
         desk.observe()
+
+
+def test_a_big_app_that_is_open_is_not_started_again(desk, monkeypatch):
+    game, base = (WindowInfo(f"{title} - Roblox Studio", "RobloxStudioBeta.exe", n, 9, RECT)
+                  for n, title in enumerate(("Game", "Baseplate"), 5))
+    started, front = [], []
+    monkeypatch.setattr(desk.switch, "sleep", lambda seconds: None)
+    monkeypatch.setattr(desk, "apps", {"roblox studio": "C:/Roblox Studio.lnk"})
+    monkeypatch.setattr(desk, "one_window", ["roblox studio"])
+    monkeypatch.setattr(desk, "open_in_front", lambda *a: started.append(1))
+    monkeypatch.setattr(desk.system, "open_windows", lambda: [game, base], raising=False)
+    monkeypatch.setattr(desk.system, "focus", lambda w: front.append(w) or True, raising=False)
+    monkeypatch.setattr(desk.system, "active_window", lambda: base)
+    monkeypatch.setattr(desk, "goal", "insert a new Part in Roblox Studio")
+    desk._open_in_front("roblox studio")
+    assert not started and not front  # the place in front stays in front
+    monkeypatch.setattr(desk.system, "active_window", lambda: None)
+    desk._open_in_front("roblox studio")
+    assert not started and front == [game]  # the last one that was used
+    monkeypatch.setattr(desk, "goal", "open a new Roblox Studio")
+    desk._open_in_front("roblox studio")
+    assert started

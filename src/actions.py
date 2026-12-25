@@ -210,10 +210,11 @@ def _has_area(window):
 
 class Hands:
     def __init__(self, switch, blocklist, ask, apps, system=windows, eyes=controls,
-                 draw=lambda rect, shape, text: None, move_banner=lambda: None, ask_aloud=None):
+                 draw=lambda rect, shape, text: None, move_banner=lambda: None, ask_aloud=None, one_window=()):
         self.switch, self.blocklist, self.ask = switch, blocklist, ask
         self.ask_aloud = ask_aloud  # like ask, but a plain spoken yes is enough
         self.apps = {name.lower(): path for name, path in apps.items()}
+        self.one_window = one_window  # apps that would start a second time instead of coming to the front
         self.system, self.eyes, self.draw, self.move_banner = system, eyes, draw, move_banner
         self.goal, self.doubted = "", set()  # what the owner asked for, and chats that did not match it
         self.opened = ""  # the chat that open_chat found for the owner
@@ -487,6 +488,15 @@ class Hands:
             return (process == os.path.basename(path) or name in window.title.lower()
                     or (path.startswith("http") and process in BROWSERS))
 
+        if (any(app in name for app in self.one_window)
+                and not re.search(rf"\b(new|another|second) (window|copy|{re.escape(name)})\b", self.goal, re.IGNORECASE)):
+            now = self.system.active_window()
+            already = now if now and belongs(now) else next(filter(belongs, self.system.open_windows()), None)
+            if already:
+                if already is not now and not self.system.focus(already):
+                    raise Refused(f"{name} did not come to the front")
+                self.switch.sleep(0.7)  # it still has to draw itself
+                return
         self.open_in_front(lambda: self.open_app(name), belongs, name)
 
     def open_in_front(self, start, belongs, name):

@@ -46,6 +46,9 @@ apps:
 # Also offer every app in the Start menu.
 use_start_menu: true
 
+# If one of these is open already, go to its window instead of starting it a second time.
+one_window: [roblox studio, blender, android studio]
+
 # Where it may look for files, and where it may make, rename, move, open and delete them. It only sees file names.
 files:
   folders: ["~/Desktop", "~/Documents", "~/Downloads", "~/Pictures", "~/Videos", "~/Music", "~/OneDrive"]
