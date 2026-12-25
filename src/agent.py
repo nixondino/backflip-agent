@@ -107,6 +107,7 @@ CHECK = {
 CHECKER = """You check the work of an assistant that uses a Windows PC. It says it has finished. Decide if that is true.
 - Trust the steps, the list of open apps and the picture. Do not trust the assistant's own words.
 - A step marked NOT DONE did not happen. A step that says "Checked" or "left the box" was confirmed by the app.
+- If the steps only opened or looked at something, then nothing was added or changed. What the picture shows was there before.
 - Names and words the owner gave must match exactly what is on the screen, with nothing added.
 - A new name for a file or folder that was typed, with no enter after it, is not saved yet, so done is false.
 - done is false if any part of the goal was not done, or if nothing shows that it was.
@@ -150,6 +151,10 @@ class State(TypedDict, total=False):
 
 UNSENT = ("done NOT DONE: what you put in the chat is still not sent. If the owner asked to send it, press enter now. "
           "If the owner only wanted it written, use done again.")
+# Said done before doing anything, for a goal that needs something to be made or changed.
+TO_DO = re.compile(r"\b(insert|add|create|make|type|write|put|place an?|draw|delete|remove|change|click|press|play|new)\b", re.IGNORECASE)
+ONLY_LOOKED = ("You said done, but so far you only opened or looked at things. What the picture shows may have been there "
+               "before, so it does not count. Do what the owner asked now. If opening or looking was all of it, use done again.")
 # Steps that should normally show on the screen.
 CHANGES_SCREEN = ("click", "double_click", "right_click", "type_text", "press_keys", "scroll")
 
@@ -167,7 +172,7 @@ def _same_click(before, now):
         return False
     if now.get("control_id") is not None or before.get("control_id") is not None:
         return now.get("control_id") == before.get("control_id")
-    return all(abs(now[k] - before[k]) <= 15 for k in ("x", "y"))
+    return all(abs(now[k] - before[k]) <= 30 for k in ("x", "y"))
 
 
 def _essence(action):
@@ -309,6 +314,10 @@ class Agent:
                  {k: v for k, v in action.items() if k in ("action", "control_id", "x", "y", "keys", "name", "risk")})
         if kind == "done":
             if not (self.hands.draft or self.hands.attached):
+                only_looked = all(s.startswith(("open_app ", "wait ")) for s in state["steps"])
+                if state["steps"] and only_looked and TO_DO.search(self.hands.goal):
+                    log.info("agent: said done, but did nothing yet")
+                    return {"steps": [*state["steps"], ONLY_LOOKED]}
                 return self._check(state, action["summary"])
             log.info("agent: said done, but something in the chat is not sent")
             if UNSENT in state["steps"]:

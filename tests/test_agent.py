@@ -608,3 +608,17 @@ def test_a_click_that_worked_is_not_repeated_by_mistake():
     assert "The window changed after it" in ai.prompts[1] and "so it worked" in ai.prompts[2]
     assert run(FakeAI(first, near, near, DONE))[1].done == ["click"] * 2  # it can insist, such as for 5 and 5 again
     assert run(FakeAI(first, {**near, "x": 600}, DONE))[1].done == ["click"] * 2
+
+
+def test_what_was_there_before_does_not_count_as_done():
+    """From a real run: it opened Studio, saw a Part from earlier, and said that it had added one."""
+    opening = {"reason": "x", "action": "open_app", "name": "notepad", "risk": "low"}
+
+    def work(goal, *answers):
+        ai, hands = FakeAI(*answers), FakeHands()
+        return Agent(hands, ai, lambda q: "", lambda s: None).run(goal), hands.done, ai
+
+    reply, did, ai = work("insert a Part", opening, DONE, CLICK, DONE)
+    assert reply == "All done" and did == ["open_app", "click"] and "you only opened or looked" in ai.prompts[2]
+    assert work("insert a Part", opening, DONE, DONE)[:2] == ("All done", ["open_app"])  # only asked once
+    assert len(work("open notepad", opening, DONE)[2].prompts) == 2  # nothing extra for this
