@@ -4,6 +4,7 @@ It is used for apps that do not tell Windows what is on their buttons, and for s
 """
 import logging
 import threading
+from concurrent.futures import ThreadPoolExecutor
 
 from PIL import Image
 
@@ -14,6 +15,8 @@ log = logging.getLogger("backflip")
 FEW = 8  # with fewer named controls than this, the app hides what it shows
 MOST_LINES = 80
 _engine, _lock = None, threading.Lock()
+# Windows does not let the threads that work with other apps wait for the reader, so it has one of its own.
+_own_thread = ThreadPoolExecutor(1, "ocr")
 
 
 def engine():
@@ -24,15 +27,19 @@ def engine():
             _engine = False
             try:
                 if ON_WINDOWS:
-                    from winrt.windows.media.ocr import OcrEngine
-                    found = OcrEngine.try_create_from_user_profile_languages()
-                    if not found and len(languages := OcrEngine.available_recognizer_languages):
-                        found = OcrEngine.try_create_from_language(languages[0])
-                    _engine = found or False
-                    log.info("ocr: %s", found.recognizer_language.language_tag if found else "Windows has no language for it")
+                    _engine = _own_thread.submit(_make_engine).result(30) or False
             except Exception as error:
                 log.warning("ocr: not available: %s: %s", type(error).__name__, str(error)[:200])
     return _engine or None
+
+
+def _make_engine():
+    from winrt.windows.media.ocr import OcrEngine
+    found = OcrEngine.try_create_from_user_profile_languages()
+    if not found and len(languages := OcrEngine.available_recognizer_languages):
+        found = OcrEngine.try_create_from_language(languages[0])
+    log.info("ocr: %s", found.recognizer_language.language_tag if found else "Windows has no language for it")
+    return found
 
 
 def _recognize(reader, image):
@@ -72,7 +79,7 @@ def read(image, recognize=_recognize):
     if scale != 1:
         image = image.resize((max(1, round(image.width * scale)), max(1, round(image.height * scale))), Image.LANCZOS)
     found = []
-    for line in recognize(reader, image):
+    for line in _own_thread.submit(recognize, reader, image).result(30):
         for piece in _pieces(line):
             boxes = [box for _, box in piece]
             rect = (min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes))
