@@ -621,4 +621,8 @@ def test_what_was_there_before_does_not_count_as_done():
     reply, did, ai = work("insert a Part", opening, DONE, CLICK, DONE)
     assert reply == "All done" and did == ["open_app", "click"] and "you only opened or looked" in ai.prompts[2]
     assert work("insert a Part", opening, DONE, DONE)[:2] == ("All done", ["open_app"])  # only asked once
+    hands = FakeHands(static=True)  # here a click changes nothing
+    ai = FakeAI(opening, CLICK, DONE)
+    Agent(hands, ai, lambda q: "", lambda s: None).run("insert a Part")
+    assert "your steps had no effect" in ai.prompts[3]
     assert len(work("open notepad", opening, DONE)[2].prompts) == 2  # nothing extra for this
