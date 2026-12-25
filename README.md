@@ -2,7 +2,7 @@
 
 A Windows desktop agent. You will give it a voice or text command, and it will look at the screen and use the mouse and keyboard to do the job. The full design is in [PLAN.md](PLAN.md).
 
-**Status: the first version is finished, and part 2 of the plan has started (phase 2 of 6: the planner and the team of agents).** It follows typed and spoken commands using Gemini, with Groq as a backup. It can write in chats, attach files, and look things up.
+**Status: the first version is finished, and part 2 of the plan has started (phase 3 of 6: the browser agent).** It follows typed and spoken commands using Gemini, with Groq as a backup. It can write in chats, attach files, and look things up.
 
 ## Set up
 
@@ -36,7 +36,7 @@ If the new window cannot open, Backflip uses its first, simpler window. To choos
 For a command with several jobs, such as "Find today's weather in Chennai, save it in a text file on my desktop, and then open Notepad", a team works on it:
 
 - The **planner** splits it into tasks, and the window shows the plan on the right.
-- The **research** agent finds facts on the web, the **files** agent works with folders and files, and the **computer** agent does everything on the screen. Later tasks can use the results of earlier ones.
+- The **research** agent finds facts on the web, the **files** agent works with folders and files, the **browser** agent works inside websites, and the **computer** agent does everything on the screen. Later tasks can use the results of earlier ones.
 - The **verifier** checks at the end that nothing was forgotten. When a task fails or something is missing, the planner makes a new plan for the rest, at most twice. A task that is done is not done again.
 
 Every task follows the same rules and asks the same questions. When you say no, it stops there. A clear single job, such as "open Notepad", skips the planner, so it stays fast. Planning and the last check use about 2 extra AI requests.
@@ -44,6 +44,18 @@ Every task follows the same rules and asks the same questions. When you say no, 
 You can also refer to what was just said in the same chat, such as "now close it". Then your last few messages and answers from the past hour go to the AI, so that it knows what you mean.
 
 The files agent can write new `.txt` and `.md` files. It never changes or replaces a file that is there.
+
+### Websites
+
+For a command such as "Collect the 10 newest stories from news.ycombinator.com with their points, and save them as a table on my desktop", the browser agent opens a window of its own. It uses your Chrome, or Edge if Chrome does not open, with an empty profile in `data/browser`. So it is not signed in to your accounts, and your own browser stays as it is.
+
+- It reads the page itself, not a picture, so it does not need the mouse. You can go on working. The text of each page goes to Google, or to Groq as the backup.
+- Facts for a table are only accepted when they are really on the open page, and each row gets the address of its page. The table is saved as a `.csv` file, which opens in Excel. It never replaces a file.
+- It fills in forms with what you gave it, and shows you everything before it sends one. It never fills in passwords, codes, ID, card or bank numbers, never pays or orders, and never downloads files.
+- When a site asks if you are a robot, it does not answer. For searches it then uses Bing instead of Google. If a site needs you to sign in, you can do that yourself in its window. The window remembers it, so sign out there if you do not want that.
+- It follows links on pages. It asks before it opens an address that you did not name and that was not on a page. Sites on the blocked list are left at once, unread.
+
+To only open a website or see search results, such as "open YouTube", it still uses your normal browser. The settings are under `browser` in `config.yaml`.
 
 ### Preferences
 

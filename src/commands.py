@@ -178,14 +178,16 @@ class Commands:
     def _write_file(self, action, _):
         """Makes a new text file. It never changes one that is there."""
         name, text = self._name(action["name"]), action["text"].strip() + "\n"
-        if not name.lower().endswith((".txt", ".md")):
+        table = action.get("for_excel") is True  # only code can set this, for a table it made itself
+        if not table and not name.lower().endswith((".txt", ".md")):
             name += ".txt"
         if is_secret(name) or _is_card_number(text) or SECRET.search(text):
             raise ValueError("I don't write passwords, codes or card numbers in files")
         path = self._place(action.get("place") or "documents") / self._name(name)
-        with open(path, "x", encoding="utf-8") as file:  # x: only if it is not there yet
+        with open(path, "x", encoding="utf-8-sig" if table else "utf-8") as file:  # x: only if it is not there yet
             file.write(text)
-        return f"I wrote {self.where(path)}, with {len(text.split())} words."
+        size = f"{text.count(chr(10)) - 1} rows" if table else f"{len(text.split())} words"
+        return f"I wrote {self.where(path)}, with {size}."
 
     def _rename(self, action, path):
         name = self._name(action["name"])

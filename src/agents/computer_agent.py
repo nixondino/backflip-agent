@@ -124,13 +124,13 @@ NEEDS = {"type_text": ["text"], "press_keys": ["keys"], "scroll": ["direction", 
          "ask_user": ["question"], "done": ["summary"]}
 
 
-def complete(schema, action):
+def complete(schema, action, needs=NEEDS):
     """If the answer left something out, a schema that insists on it. Otherwise the same one."""
     kind = action.get("action") if isinstance(action, dict) else None
-    if kind not in NEEDS or all(action.get(field) not in (None, "") for field in NEEDS[kind]):
+    if kind not in needs or all(action.get(field) not in (None, "") for field in needs[kind]):
         return schema
     properties = {**schema["properties"], "action": {"type": "string", "enum": [kind]}}
-    return {**schema, "properties": properties, "required": [*schema["required"], *NEEDS[kind]]}
+    return {**schema, "properties": properties, "required": [*schema["required"], *needs[kind]]}
 
 
 class Repeated(BadAction):
@@ -235,13 +235,13 @@ def describe_screen(seen, note):
 
 
 class Agent:
-    kinds, rules, sees_screen = KINDS, SYSTEM, True
+    kinds, rules, sees_screen, base_schema, needs = KINDS, SYSTEM, True, SCHEMA, NEEDS
 
     def __init__(self, hands, provider, ask_text, show, max_steps=25, tools=None):
         self.hands, self.provider = hands, provider
         self.ask_text, self.show, self.max_steps = ask_text, show, max_steps
         self.tools, self.files, self.notes, self.lessons = tools, [], [], []
-        self.action, self.schema = {}, SCHEMA  # the step it is on
+        self.action, self.schema = {}, self.base_schema  # the step it is on
         self.goal, self.background, self.results = "", "", ()
         self.owner_said_no = False  # or gave no answer to a question
         self.worked = False  # the last goal was reached
@@ -265,7 +265,8 @@ class Agent:
         self.goal, self.background, self.results = goal, background, results
         self.hands.goal, self.asked_message, self.owner_said_no = owner or goal, False, False
         kinds = [kind for kind in self.kinds if not (owner and kind == "study")]  # that answer would come too late
-        self.schema = {**SCHEMA, "properties": {**SCHEMA["properties"], "action": {"type": "string", "enum": kinds}}}
+        base = self.base_schema
+        self.schema = {**base, "properties": {**base["properties"], "action": {"type": "string", "enum": kinds}}}
         self.notes = self.tools.recall(goal) if self.tools else []
         self.lessons = self.tools.taught(goal) if self.tools else []
         state = self.graph.invoke({"goal": goal, "steps": [], "failures": 0, "unchanged": 0, "tried": []},
@@ -325,7 +326,7 @@ class Agent:
                 action = self._ask_for_message(with_results(action, self.results))
                 if isinstance(action, dict) and action.get("action") not in self.schema["properties"]["action"]["enum"]:
                     raise BadAction("That action can't be used for this")
-                validate(action, seen or Observation(None), self.hands.apps)
+                self._check_action(action, seen)
                 if state["tried"].count(_essence(action)) >= 2:
                     raise Repeated("That was tried twice and changed nothing, so choose something else")
                 if not asked and _same_click(state.get("worked"), action):  # such as adding the same thing twice
@@ -338,7 +339,7 @@ class Agent:
                 return {"action": action}
             except (BadAction, ValueError) as error:
                 log.warning("agent: bad answer: %s", error)
-                problem, schema = error, complete(self.schema, action)
+                problem, schema = error, complete(self.schema, action, self.needs)
                 complaint = f"\n\nYour last answer was not usable: {error}. Answer again."
         if isinstance(problem, Repeated):
             return {"reply": "I got stuck, because I kept coming back to a step that changed nothing. "
@@ -366,7 +367,7 @@ class Agent:
             return {"steps": [*state["steps"], UNSENT]}
         self.action = action
         self.show(action.get("reason") or kind)
-        step = _summary(action, state["seen"])
+        step = self._describe(action, state["seen"])
         if kind == "ask_user":
             answer = self.ask_text(action["question"])
             self.hands.switch.check()
@@ -383,6 +384,9 @@ class Agent:
             self.tools.study(action["query"])
             return {"reply": "I'm looking that up. I'll show you the answer when I have it.", "worked_out": True}
         try:
+            note = self._perform(action, state)
+            if note is not None:
+                return {"steps": [*state["steps"], f"{step} {note}".strip()], "failures": 0}
             self.hands.guide(action, state["seen"])
             if kind == "reply_for_me":
                 return {"reply": self.tools.reply_for_me(self.hands, action["name"].strip(), state["goal"], self.lessons), "worked_out": True}
@@ -467,6 +471,18 @@ class Agent:
         if any(s.startswith("done NOT DONE") for s in steps):
             return {"reply": f"I don't think that worked. {why}"}
         return {"steps": [*steps, f"done NOT DONE: a check says it is not finished: {why}"]}
+
+    # ---- what another agent can do in its own way ----
+    def _check_action(self, action, seen):
+        """Raises BadAction for an action that is not allowed."""
+        validate(action, seen or Observation(None), self.hands.apps)
+
+    def _describe(self, action, seen):
+        return _summary(action, seen)
+
+    def _perform(self, action, state):
+        """Does the action and returns what happened. None means that the usual way does it."""
+        return None
 
     def _surroundings(self, seen):
         return (f"{self._open_apps()}\n\n"

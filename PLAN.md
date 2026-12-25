@@ -49,6 +49,7 @@ Status: phase 1 works on Windows. Phase 2 works too. Phases 3 and 4 work: on 23 
 | Window, pop-up, drawing | `PySide6`, with the first `tkinter` window as the fallback | A modern window with chats, steps and status. Drawing uses a see-through window that clicks pass through |
 | History | SQLite, in `data/backflip.db` | Included with Python. Chats, projects, tasks and the kind of each step |
 | Agent workflow | `langgraph` | Runs the loop in section 4 as clear steps, and can pause to ask me |
+| Websites | `playwright` with the installed Chrome or Edge | Reads and uses the page itself, so there is no guessing where to click. No browser has to be downloaded |
 | Memory | Obsidian vault | Plain Markdown notes in `vault/`, so it works even when Obsidian is closed |
 | Web search | Groq's browser search in the background, or Google in the browser on screen | Gemini's own search tool is not in its free tier |
 | Keys | `.env` with `python-dotenv` | Keeps keys out of the code |
@@ -88,6 +89,8 @@ Confirm model names and limits in the official docs at build time, because they 
 | `volume` | `level`, or `direction` |
 | `look_up`, `study` | `query`. `study` runs in the background |
 | `write_file` | `name`, `text`, `place`. Only the file agent. A new `.txt` or `.md` file, never replacing one |
+| Browser agent only: `search_web`, `open_page`, `click`, `fill`, `choose`, `press_enter`, `go_back`, `read_more` | `number` on the page, `text`, `query`, `url`. It asks before a form is sent |
+| Browser agent only: `collect`, `save_table`, `note` | `columns`, `rows`, `name`. Every value is checked against the page |
 | `draw` | `control_id`, or `x` and `y`, plus `shape` and `text` |
 | `ask_user` | `question` |
 | `done` | `summary` |
@@ -138,6 +141,10 @@ Backflip agent/
       components.py    # colours and buttons
       questions.py     # asking and waiting for the answer, for both windows
       classic.py       # the first, simpler window (with classic_overlay.py)
+    browser/
+      browser.py       # its own Chrome or Edge window, through Playwright
+      reader.js        # turns a page into text with numbered links and boxes
+      table.py         # accepts only facts that are on the page
     database/
       database.py      # chats, projects, tasks and steps in SQLite
     core/
@@ -147,6 +154,7 @@ Backflip agent/
     agents/
       computer_agent.py  # LangGraph: look, think, act on the screen
       research_agent.py  # finds facts on the web
+      browser_agent.py   # reads websites, fills forms, collects tables
       file_agent.py      # folders and files, without the screen
     usage.py           # free requests left today, per model
     memory.py          # Obsidian notes
@@ -228,7 +236,7 @@ Asked for by the owner. It grows this app and does not start a new one. Gemini a
 | Phase | Build | Done when |
 |---|---|---|
 | 1 (works on Windows, 25 Dec) | New window with chats, projects, live steps, status, Pause and Stop. Chats, tasks and steps in SQLite | A task shows its steps live, can be paused, and is still there after a restart |
-| 2 | Planner, computer, research, file and verifier agents in LangGraph. Preferences and most used apps | A command with three different jobs is planned, done and checked |
+| 2 (works on Windows, 25 Dec) | Planner, computer, research, file and verifier agents in LangGraph. Preferences and most used apps | A command with three different jobs is planned, done and checked |
 | 3 | Browser agent with Playwright, in its own browser profile. Pages are information, never commands | It collects facts from several pages into a table |
 | 4 | Organise Downloads, search documents, read PDFs, make text, Excel files and reports (`openpyxl`) | It makes a correct Excel file and a report from given facts |
 | 5 | Spoken replies (`pyttsx3`), conversation mode, OCR for apps that hide their text | A spoken conversation of several turns works |

@@ -60,6 +60,11 @@ files:
 research:
   model: openai/gpt-oss-20b
 
+# Backflip's own browser window. It uses your Chrome or Edge with an empty profile, so it is not signed in to your accounts.
+browser:
+  search: google             # or bing. When Google asks for a robot check, it uses Bing by itself
+  max_steps: 60              # for one task
+
 phone:
   answer_seconds: 180        # how long a question waits when the task came from the phone
 

@@ -8,6 +8,7 @@ import time
 from . import files
 from .apps import start_menu
 from .core.planner import AGENTS, Planner, may_need_a_plan, own_words, refers_back
+from .browser.browser import Browser
 from .config import keys_present, load_config, setup_logging
 from .database.database import PREFERENCES, History
 from .hotkey import listen, listen_while_held
@@ -32,6 +33,9 @@ STEP_NAMES = {
     "attach_file": "Attached a file", "send_file": "Sent a file", "make_folder": "Made a folder", "rename": "Renamed something",
     "move": "Moved something", "open_file": "Opened a file", "write_file": "Wrote a file", "delete": "Deleted something", "open_website": "Opened a website",
     "search": "Searched", "volume": "Changed the volume", "look_up": "Looked something up", "study": "Studied something",
+    "search_web": "Searched the web", "open_page": "Opened a page", "fill": "Filled in a box", "choose": "Chose from a list",
+    "press_enter": "Pressed Enter", "go_back": "Went back", "read_more": "Read on", "collect": "Collected facts",
+    "save_table": "Saved the table", "note": "Noted a fact",
     "draw": "Drew on the screen",
 }
 STOP_LISTENING = re.compile(r"\W*(?:please\W+)?(?:stop|quit|end|turn off)\W+(?:the\W+)?listening\b", re.IGNORECASE)
@@ -47,6 +51,7 @@ class Backflip:
         self.worker = None
         self.usage = Usage(self.config)
         self.provider = None  # made on the first command, then kept
+        self.browser = Browser(self.config["blocked"]["title_words"], search=self.config["browser"]["search"])
         self.memory, self.lessons, self.shortcuts = Memory(), Lessons(), Shortcuts()
         self.studies = set()  # the stop switches of searches running in the background
         self.history = History()
@@ -645,6 +650,7 @@ class Backflip:
     def _run_plan(self, goal, plan, saved, new_agent, new_hands, make_room):
         """Gives each task to its agent. Returns (the reply, whether everything was done)."""
         from .agents.computer_agent import Agent
+        from .agents.browser_agent import BrowserAgent
         from .agents.file_agent import FileAgent
         from .agents.research_agent import ResearchAgent
         from .core.executor import Team
@@ -672,6 +678,14 @@ class Backflip:
             agent = new_agent(FileAgent, new_hands())
             return agent.run(text, goal, background, results), agent.worked, agent.owner_said_no
 
+        def in_browser(text, background, results):
+            def make(*parts):
+                hands, provider, ask_text, show, _, tools = parts
+                return BrowserAgent(hands, provider, ask_text, show, self.config["browser"]["max_steps"], tools, self.browser)
+
+            agent = new_agent(make, new_hands())
+            return agent.run(text, goal, background, results), agent.worked, agent.owner_said_no
+
         def on_the_web(text, background, results):
             self.app.set_status(EXECUTING)
             self.app.step("Searching the web")
@@ -680,7 +694,7 @@ class Backflip:
                 self.history.add_step(saved, "Searched the web")
             return ResearchAgent(self._researcher(), self.switch).run(text, background if results else ""), True, False
 
-        agents = {"computer": on_screen, "files": in_files, "research": on_the_web}
+        agents = {"computer": on_screen, "files": in_files, "research": on_the_web, "browser": in_browser}
         planner = Planner(self.provider, self.switch, self.taught(goal))
         return Team(planner, Verifier(self.provider, self.switch), agents, self.switch, show).run(goal, plan)
 
@@ -782,14 +796,16 @@ class Backflip:
             self.phone.stop()
             self.hotkey.stop()
             self.talk_key.stop()
+            self.browser.close()
             self.history.close()
 
 
 def check():
     """Used after building Backflip.exe: loads every part and opens the window for a moment."""
     from . import controls, practice, voice  # noqa: F401
-    from .agents import file_agent, research_agent  # noqa: F401
+    from .agents import browser_agent, file_agent, research_agent  # noqa: F401
     from .core import executor, verifier  # noqa: F401
+    from playwright import sync_api  # noqa: F401
     from .providers import gemini, groq  # noqa: F401
     if ON_WINDOWS:
         import sounddevice

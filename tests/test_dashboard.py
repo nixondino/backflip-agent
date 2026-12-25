@@ -131,6 +131,23 @@ def test_a_command_with_several_jobs(backflip, slow, monkeypatch):
     assert steps[:3] == ["Task 1 of 3, Research agent", "Searched the web", "Task 2 of 3, Files agent"]
 
 
+def test_a_website_command_goes_to_the_browser_agent(backflip, slow, monkeypatch):
+    from src.agents import browser_agent
+    app, made = backflip.app, []
+
+    class Web(FakeAgent):
+        def __init__(self, hands, provider, ask_text, show, max_steps, tools, browser):
+            super().__init__(hands, provider, ask_text, show, max_steps, tools)
+            made.append((max_steps, browser))
+
+    monkeypatch.setattr(browser_agent, "BrowserAgent", Web)
+    monkeypatch.setattr(backflip, "provider", Planned(("browser", "Collect the ten newest stories")))
+    slow.go.release(3)
+    backflip.on_command("collect the ten newest stories")
+    assert idle(backflip) and made == [(60, backflip.browser)] and app.output.bubbles[-1].text() == "It is ready"
+    assert not backflip.browser.is_open()  # nothing opened it
+
+
 def test_one_job_keeps_the_owners_words_and_it_is_understood(backflip, slow, monkeypatch):
     planner = Planned(("computer", "Close Notepad"))
     monkeypatch.setattr(backflip, "provider", planner)
