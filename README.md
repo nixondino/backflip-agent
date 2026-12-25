@@ -2,7 +2,7 @@
 
 A Windows desktop agent. You will give it a voice or text command, and it will look at the screen and use the mouse and keyboard to do the job. The full design is in [PLAN.md](PLAN.md).
 
-**Status: phase 7 of 7.** It follows typed and spoken commands using Gemini, with Groq as a backup. It can write in chats, attach files, and look things up.
+**Status: the first version is finished, and part 2 of the plan has started (phase 1 of 6: the new window and the saved history).** It follows typed and spoken commands using Gemini, with Groq as a backup. It can write in chats, attach files, and look things up.
 
 ## Set up
 
@@ -23,9 +23,21 @@ Type a command, such as "Open Notepad and write a shopping list", and press Ente
 
 Backflip shrinks to the taskbar while it works and comes back with the result. `Ctrl+Alt+Q` stops it at any time.
 
+### The window
+
+- **Left:** your chats and projects. Right-click one to rename, move or delete it. A command goes into the chat that is open.
+- **Middle:** the conversation, with the box to type in and the **Listen** button below it. The status at the top is Idle, Planning, Executing, Paused or Completed. Paused also means that it waits for your answer.
+- **Right:** the current task and its steps, as they happen. **Pause** waits before the next step, and **Resume** goes on. **Stop** ends the task. The small bar at the top of the screen has the same buttons and shows the current step while the window is out of the way.
+
+If the new window cannot open, Backflip uses its first, simpler window. To choose that one yourself, set `window: classic` in `config.yaml`.
+
+### What it saves
+
+Chats, projects, tasks and their results are in `data/backflip.db` on this PC, which is never committed. Your commands are saved as you gave them, so a message you asked it to send is in there too. A command or answer that looks like a password, code or card number is left out. Of each step it saves only the kind, such as "Clicked" or "Typed text", and nothing from the screen. Deleting a chat removes its messages and steps for good.
+
 While it works, Backflip sends Google (or Groq, when Gemini's free limit runs out) your command, a picture of the active window, its title and the names of its buttons. On the free tier, Google may use that to improve its products. Apps on the blocked list are never captured. The microphone is only on while you hold the keys or while **Listen** is on. Your PC waits for speech by itself, and then the recording of what was said goes to Google to be understood, or to Groq as the backup. With **Listen** on, that includes other people talking nearby. Talk that is not a command is ignored and not written down. To send recordings only to Groq, set `voice: engine` to `groq` in `config.yaml`.
 
-The two lines under the title show how many free AI requests are left. Groq reports its own numbers, so they are exact after the first request. Google does not report them, so the Gemini numbers say "about": Backflip counts its own requests and takes them off the limits in `config.yaml` (`daily_limits`). Requests from other programs that use the same key are not counted. Your real Gemini limits are at https://aistudio.google.com/rate-limit.
+The small text at the bottom right shows how many free AI requests are left. Groq reports its own numbers, so they are exact after the first request. Google does not report them, so the Gemini numbers say "about": Backflip counts its own requests and takes them off the limits in `config.yaml` (`daily_limits`). Requests from other programs that use the same key are not counted. Your real Gemini limits are at https://aistudio.google.com/rate-limit.
 
 ### When it is not sure
 
@@ -109,15 +121,15 @@ Shortcuts are notes in `vault/Shortcuts`, so you can also edit the steps in Obsi
 
 | Do this | You should see |
 |---|---|
-| Click **Test stop key**, then press `Ctrl+Alt+Q` | The mouse stops circling at once |
-| Click **Test stop key**, then push your mouse suddenly | The mouse stops |
-| Click **Test confirm**, then answer | Your answer appears in the window. Escape means No |
-| Click **Test blocklist**, then click another window within 4 seconds | It says whether that app is blocked |
-| Click **Test control**, then leave the mouse alone | It opens an empty note in Notepad, types a line and opens menus |
-| Click **Test tasks**, then leave the PC alone | It repeats six test tasks up to 10 times each and counts how many worked. It answers No to every question itself. `Ctrl+Alt+Q` stops, and the button goes on from there later |
-| Click **Test Groq** | It sends a plain blue picture to Groq and says whether the backup works |
+| Click **Tests**, then **Test the stop key**, then press `Ctrl+Alt+Q` | The mouse stops circling at once |
+| Click **Tests**, then **Test the stop key**, then push your mouse suddenly | The mouse stops |
+| Click **Tests**, then **Test a question**, then answer | Your answer appears in the window. Escape means No |
+| Click **Tests**, then **Test the blocked apps**, then click another window within 4 seconds | It says whether that app is blocked |
+| Click **Tests**, then **Test mouse and keyboard**, then leave the mouse alone | It opens an empty note in Notepad, types a line and opens menus |
+| Click **Tests**, then **Repeat the test tasks**, then leave the PC alone | It repeats six test tasks up to 10 times each and counts how many worked. It answers No to every question itself. `Ctrl+Alt+Q` stops, and the button goes on from there later |
+| Click **Tests**, then **Test the Groq backup** | It sends a plain blue picture to Groq and says whether the backup works |
 
-A pop-up at the top of the screen shows whenever the agent is active.
+A bar at the top of the screen shows whenever the agent is active.
 
 ## Settings
 

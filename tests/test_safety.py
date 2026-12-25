@@ -81,3 +81,16 @@ def test_open_chat(names, goal, expected):
                                            ("End call", "allow"), ("Calls", "allow"), ("Asha", "allow")])
 def test_calls(name, expected):
     assert review({"action": "click"}, name, True) == expected
+
+
+def test_pausing_never_gets_in_the_way_of_stopping():
+    from src.safety import Stopped, StopSwitch
+    switch = StopSwitch()
+    switch.between_steps()  # not paused, so it goes straight on
+    switch.pause()
+    assert switch.is_paused
+    switch.stop()
+    with pytest.raises(Stopped):
+        switch.between_steps()
+    switch.pause()  # too late, it has stopped
+    assert not switch.is_paused

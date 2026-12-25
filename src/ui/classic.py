@@ -1,15 +1,16 @@
-"""The app window, the "agent is active" pop-up and the confirm popup.
+"""The first, simpler window, made with tkinter. It is used when the new one cannot open, or when
+config.yaml says "window: classic". It has the app window, the "agent is active" pop-up and the confirm popup.
 
 tkinter may only be used from the main thread. Other threads hand it work
 through run_on_ui().
 """
 import queue
-import threading
 import tkinter as tk
 
-from . import overlay
-from .config import ICON
-from .windows import float_over
+from ..config import ICON
+from ..windows import float_over
+from . import classic_overlay as overlay
+from .questions import Questions
 
 BG, PANEL, TEXT, MUTED = "#15171c", "#20242c", "#f2f4f8", "#9aa3b2"
 ACCENT, DANGER = "#5b8cff", "#e5484d"
@@ -23,8 +24,13 @@ def _button(parent, text, command, color=PANEL):
     )
 
 
-class App:
-    def __init__(self, on_command, on_stop, on_test, confirm_timeout=60, on_live=lambda: None, on_phone=lambda: None):
+NAMES = {"you": "You: ", "phone": "Phone: ", "backflip": "Backflip: "}
+
+
+class App(Questions):
+    def __init__(self, on_command, on_stop, on_test, confirm_timeout=60, on_live=lambda: None, on_phone=lambda: None,
+                 on_pause=None, history=None):
+        self.history = history
         self.on_command, self.on_stop = on_command, on_stop
         self.confirm_timeout = confirm_timeout
         self._queue = queue.Queue()
@@ -103,8 +109,9 @@ class App:
     def run_on_ui(self, func, *args):
         self._queue.put((func, args))
 
-    def say(self, text):
-        self.run_on_ui(self._say, text)
+    def say(self, text, who="note", chat=None):
+        """who is "you", "phone", "backflip" or "note"."""
+        self.run_on_ui(self._say, NAMES.get(who, "") + text)
 
     def set_active(self, text):
         """Shows the pop-up with this text, or hides it when text is None."""
@@ -127,17 +134,6 @@ class App:
     def cancel_confirm(self):
         self.run_on_ui(self._cancel_confirm)
 
-    def ask(self, question, listen=None, timeout=None):
-        """Waits for Yes or No. Closing, stopping or no answer all mean No.
-        listen(ended) can give the answer instead of a click. It must return when ended is set."""
-        return self._wait_for_answer(question, False, timeout or self.confirm_timeout, listen)
-
-    def ask_text(self, question, listen=None, secret=False):
-        """Waits for a typed answer. Returns None if there is none.
-        listen(ended, offer) can give it by voice. ended is also set when the user starts typing.
-        offer(text, seconds) puts what was heard in the box."""
-        return self._wait_for_answer(question, True, 300, listen, secret) or None
-
     def minimise(self):
         """Gets out of the way, so that the user's own window is the active one."""
         self.run_on_ui(self.root.iconify)
@@ -149,87 +145,12 @@ class App:
     def draw(self, rect, shape, text):
         self.run_on_ui(overlay.draw, self.root, rect, shape, text, FONT)
 
-    def show_heard(self, heard, seconds, switch, unsure_seconds=60, listen=None):
-        """Shows what was heard. Returns "run", "cancel" or "edit".
-
-        When it was clear, no answer means "run". When it was not, it means "cancel".
-        listen(ended, busy) can give True for run or False for cancel. The time stands still while busy is set.
-        """
-        answer, answered, busy = ["run" if heard.clear else "cancel"], threading.Event(), threading.Event()
-        text = heard.command
-
-        def choose(choice):
-            answer[0] = choice
-            answered.set()
-            if choice == "edit":
-                self._bring_back()
-                self.entry.delete(0, "end")
-                self.entry.insert(0, text)
-                self.entry.focus_force()
-
-        title = f"I'll do this in {seconds} seconds" if heard.clear else "I'm not sure I understood. Is this right?"
-        shown = text if heard.words == text else f"{text}\n\nYou said: {heard.words}"
-        if listen:
-            shown += "\n\nI'm listening: say \"yes\" or \"no\"."
-        buttons = [("Cancel", lambda: choose("cancel")), ("Edit", lambda: choose("edit")),
-                   ("Run", lambda: choose("run"))]
-        self.run_on_ui(self.card.show, title, shown, buttons)
-        if not heard.clear:
-            seconds = unsure_seconds
-
-        def hear():
-            value = listen(answered, busy)
-            busy.clear()
-            if value is not None and not answered.is_set():
-                choose("run" if value else "cancel")
-
-        if listen:
-            threading.Thread(target=hear, daemon=True).start()
-        try:
-            left, longest = int(seconds * 10), int(seconds * 10) + 200
-            while left > 0 and longest > 0 and not answered.is_set():
-                switch.sleep(0.1)
-                left, longest = left - (not busy.is_set()), longest - 1
-        finally:
-            answered.set()  # also ends the listening
-            self.run_on_ui(self.card.close)
-        return answer[0]
-
     def set_note(self, text):
         """Small text under the title."""
         self.run_on_ui(lambda: self.note.configure(text=text))
 
     def bring_back(self):
         self.run_on_ui(self._bring_back)
-
-    def _wait_for_answer(self, question, typed, timeout, listen=None, secret=False):
-        answered, answer, spoken = threading.Event(), [], []
-        quiet = threading.Event()  # no need to listen any more
-
-        def finish(value):
-            if not answered.is_set():
-                answer.append(value)
-                quiet.set()
-                answered.set()
-
-        def offer(text, seconds):
-            self.run_on_ui(self._offer, quiet, text, seconds)
-
-        def hear():
-            value = listen(quiet, offer) if typed else listen(quiet)
-            if value is not None and not quiet.is_set():
-                spoken.append(value)
-                finish(value)
-
-        self.run_on_ui(self._show_confirm, question, finish, typed, quiet if listen else None, secret)
-        if listen:
-            threading.Thread(target=hear, daemon=True).start()
-        if not answered.wait(timeout):
-            finish(False)
-            self.cancel_confirm()
-        elif spoken:  # nobody clicked, so the popup is still there
-            self.cancel_confirm()
-        return answer[0]
 
     # ---- main thread only ----
     def _drain(self):
@@ -272,6 +193,12 @@ class App:
         self.banner_low = not self.banner_low
         if self.banner.winfo_viewable():
             self._set_active(self.banner_text.cget("text"))
+
+    def _edit(self, text):
+        self._bring_back()
+        self.entry.delete(0, "end")
+        self.entry.insert(0, text)
+        self.entry.focus_force()
 
     def _bring_back(self):
         self.root.deiconify()
@@ -345,6 +272,9 @@ class App:
         self.on_stop()
         self._cancel_confirm()
         self.root.destroy()
+
+    def close_after(self, seconds):
+        self.root.after(int(seconds * 1000), self.close)
 
     def run(self):
         self.root.mainloop()

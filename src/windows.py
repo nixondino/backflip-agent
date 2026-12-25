@@ -189,6 +189,12 @@ def focus(window):
     return False
 
 
+def bring_forward(hwnd):
+    """For our own window or question, which must have the keyboard."""
+    if ON_WINDOWS:
+        user32.SetForegroundWindow(hwnd)
+
+
 def close(window):
     """Asks a window to close, like its X button. It can still ask about unsaved work."""
     user32.PostMessageW(window.hwnd, 0x10, 0, 0)  # WM_CLOSE
@@ -209,7 +215,13 @@ def float_over(tk_window, click_through=False):
     if not ON_WINDOWS:
         return
     tk_window.update_idletasks()
-    hwnd = user32.GetAncestor(tk_window.winfo_id(), 2)
+    float_handle(user32.GetAncestor(tk_window.winfo_id(), 2), click_through)
+
+
+def float_handle(hwnd, click_through=False):
+    """The same, for a window that was not made with tkinter."""
+    if not ON_WINDOWS:
+        return
     style = user32.GetWindowLongW(hwnd, -20) | 0x08000000 | 0x80  # no activate, no taskbar button
     if click_through:
         style |= 0x80000 | 0x20  # layered, and invisible to the mouse

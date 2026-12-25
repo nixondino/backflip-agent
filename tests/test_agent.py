@@ -638,3 +638,19 @@ def test_it_knows_whether_the_goal_was_reached():
     assert not worked(FakeAI(CLICK))  # too many steps
     assert not worked(FakeAI(CLICK), FakeHands(Declined("no")))
     assert not worked(FakeAI(DONE, verdicts=[False, False]))
+
+
+def test_a_step_chosen_before_a_pause_is_not_done_after_it():
+    hands = FakeHands()
+
+    class AI(FakeAI):
+        def decide(self, *args, **kwargs):
+            answer = super().decide(*args, **kwargs)
+            if len(self.prompts) == 1:
+                hands.switch.pause()
+                threading.Timer(0.1, hands.switch.resume).start()
+            return answer
+
+    ai = AI(CLICK, CLICK, DONE)
+    Agent(hands, ai, lambda q: "", lambda s: None, 6).run("test goal")
+    assert len(hands.done) == 1  # the first click was dropped, and it looked again

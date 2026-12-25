@@ -20,15 +20,36 @@ class StopSwitch:
 
     def __init__(self):
         self._event = threading.Event()
+        self._go_on = threading.Event()  # not set while paused
+        self._go_on.set()
         self.reason = ""
 
     def stop(self, reason="you pressed stop"):
         if not self._event.is_set():
             self.reason = reason
         self._event.set()
+        self._go_on.set()
 
     def reset(self):
         self._event.clear()
+        self._go_on.set()
+
+    def pause(self):
+        """The task waits before its next step."""
+        if not self._event.is_set():
+            self._go_on.clear()
+
+    def resume(self):
+        self._go_on.set()
+
+    @property
+    def is_paused(self):
+        return not self._go_on.is_set()
+
+    def between_steps(self):
+        """Tasks call this between two steps. It waits here while paused."""
+        self._go_on.wait()
+        self.check()
 
     @property
     def is_stopped(self):

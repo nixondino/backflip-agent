@@ -8,6 +8,7 @@ import time
 from . import files
 from .apps import start_menu
 from .config import keys_present, load_config, setup_logging
+from .database.database import History
 from .hotkey import listen, listen_while_held
 from .lessons import Lessons
 from .memory import Memory
@@ -16,15 +17,27 @@ from .providers import ProviderError, make_provider
 from .research import Researcher
 from .safety import MOVED, Blocklist, Stopped, StopSwitch
 from .shortcuts import Shortcuts
-from .ui import App
+from .ui import make_app
+from .ui.questions import COMPLETED, EXECUTING, IDLE, PLANNING
 from .usage import Usage
 from .windows import ON_WINDOWS, active_window, already_open, go_to_last_used, set_app_id, set_dpi_aware
 
+# What the history keeps of each step. The AI's own words can quote the screen, so they are only shown live.
+STEP_NAMES = {
+    "click": "Clicked", "double_click": "Double-clicked", "right_click": "Right-clicked", "type_text": "Typed text",
+    "press_keys": "Pressed keys", "scroll": "Scrolled", "open_app": "Opened an app", "close_app": "Closed an app",
+    "wait": "Waited", "ask_user": "Asked you something", "open_chat": "Opened a chat", "send_message": "Wrote a message",
+    "delete_message": "Deleted a message", "reply_for_me": "Answered messages", "find_file": "Looked for a file",
+    "attach_file": "Attached a file", "send_file": "Sent a file", "make_folder": "Made a folder", "rename": "Renamed something",
+    "move": "Moved something", "open_file": "Opened a file", "delete": "Deleted something", "open_website": "Opened a website",
+    "search": "Searched", "volume": "Changed the volume", "look_up": "Looked something up", "study": "Studied something",
+    "draw": "Drew on the screen",
+}
 STOP_LISTENING = re.compile(r"\W*(?:please\W+)?(?:stop|quit|end|turn off)\W+(?:the\W+)?listening\b", re.IGNORECASE)
 
 
 class Backflip:
-    def __init__(self):
+    def __init__(self, window=None):
         set_dpi_aware()
         self.log = setup_logging()
         self.config = load_config()
@@ -35,8 +48,11 @@ class Backflip:
         self.provider = None  # made on the first command, then kept
         self.memory, self.lessons, self.shortcuts = Memory(), Lessons(), Shortcuts()
         self.studies = set()  # the stop switches of searches running in the background
-        self.app = App(self.on_command, self.stop, self.on_test,
-                       self.config["confirm"]["timeout_seconds"], self.on_live, self.on_phone)
+        self.history = History()
+        self.chat = None  # where the task that runs now was asked. None is a chat that has no messages yet
+        self.app = make_app(window or self.config.get("window", "new"), self.log, on_command=self.on_command, on_stop=self.stop,
+                            on_test=self.on_test, confirm_timeout=self.config["confirm"]["timeout_seconds"],
+                            on_live=self.on_live, on_phone=self.on_phone, on_pause=self.on_pause, history=self.history)
         self.hotkey = listen(self.config["hotkeys"]["stop"], self.stop)
         self.talk_key = listen_while_held(self.config["hotkeys"]["talk"],
                                           lambda: self.on_talk(True), lambda: self.on_talk(False))
@@ -54,15 +70,52 @@ class Backflip:
             switch.stop()
         self.app.cancel_confirm()
 
+    def on_pause(self):
+        """The Pause button. The task waits before its next step, until it is pressed again."""
+        if not self.switch.is_paused:
+            self.switch.pause()
+            if self.switch.is_paused:
+                self.app.set_pausing(True)
+            return
+
+        def go_on():
+            if self._our_window_is_active():  # the task needs the window it was working in
+                self.app.minimise()
+                time.sleep(0.5)
+                if self._our_window_is_active():
+                    go_to_last_used()
+            self.app.set_pausing(False)
+            self.switch.resume()
+
+        threading.Thread(target=go_on, daemon=True).start()
+
+    @staticmethod
+    def _our_window_is_active():
+        window = active_window()
+        return bool(window) and window.pid == os.getpid()
+
+    def _asked(self, text, who="you"):
+        """Shows what the user asked, in the chat that is open in the window."""
+        self.chat = self.app.open_chat(text)
+        self._tell(text, who)
+
+    def _tell(self, text, who="backflip", chat=None):
+        """Says something that belongs in the chat, and keeps it there."""
+        chat = chat or self.chat
+        if chat:
+            self.history.add_message(chat, who, text)
+        self.app.say(text, who, chat)
+
     def start_task(self, label, func, spoken=False, phone=False):
         """Runs func in the background. For spoken tasks, the result also appears on the screen.
         phone means that the owner is not at the PC, so questions and results go to the phone too."""
         def tell(text):
-            self.app.say(text)
+            text = text.removeprefix("Backflip: ")
+            self._tell(text)
             if spoken:
-                self.app.show_reply(text.removeprefix("Backflip: "))
+                self.app.show_reply(text)
             if phone:
-                self.phone.send(text.removeprefix("Backflip: "))
+                self.phone.send(text)
 
         if self.worker and self.worker.is_alive():
             self.app.say("Still busy. Press Ctrl+Alt+Q to stop the current task.")
@@ -95,12 +148,17 @@ class Backflip:
         self.worker.start()
 
     def on_command(self, text):
-        self.app.say(f"You: {text}")
         if self.waiting:  # the listening task runs it, and then goes on listening
+            self._asked(text)
             self.typed, self.typed_on_phone = lambda: self._work_on(text), False
             self.end_wait.set()
             return
+        if not self._busy():
+            self._asked(text)
         self.start_task("Working", lambda: self._work_on(text))
+
+    def _busy(self):
+        return bool(self.worker and self.worker.is_alive())
 
     # ---- the phone ----
     def _start_from_phone(self, func):
@@ -115,7 +173,8 @@ class Backflip:
         self.app.set_phone(self.phone.on)
 
     def on_phone_text(self, text):
-        self.app.say(f"Phone: {text}")
+        if self.waiting or not self._busy():
+            self._asked(text, "phone")
         self._start_from_phone(lambda: self._work_on(text))
 
     def on_phone_voice(self, sound):
@@ -125,7 +184,7 @@ class Backflip:
                                      names=self.shortcuts.names())
             if not heard.words:
                 return "I couldn't make out any words. Please try again."
-            self.app.say(f"Phone: {heard.command}")
+            self._asked(heard.command, "phone")
             if heard.clear:
                 self.phone.send(f"I heard: {heard.command}")
             elif not self.ask_aloud(f"I'm not sure I understood. Is this right?\n\n{heard.command}"):
@@ -211,6 +270,7 @@ class Backflip:
             self.let_go.set()
         elif not (self.worker and self.worker.is_alive()):
             self.let_go.clear()
+            self.chat = None  # until it is known what was said
             self.start_task("Listening", self._listen, spoken=True)
 
     def _listen(self):
@@ -230,7 +290,7 @@ class Backflip:
         elif self.worker and self.worker.is_alive():
             self.app.say("Still busy. Press Listen again when this is finished.")
         else:
-            self.live = True
+            self.live, self.chat = True, None
             self.app.set_live(True)
             self.start_task("Listening", self._listen_live)
 
@@ -269,10 +329,11 @@ class Backflip:
                         raise
                     reply = str(error)
                 if reply:
-                    self.app.say(reply)
-                    self.app.show_reply(reply.removeprefix("Backflip: "))
+                    reply = reply.removeprefix("Backflip: ")
+                    self._tell(reply)
+                    self.app.show_reply(reply)
                     if self.from_phone:
-                        self.phone.send(reply.removeprefix("Backflip: "))
+                        self.phone.send(reply)
                     end = time.monotonic() + limit
             return "I stopped listening."
         finally:
@@ -295,7 +356,7 @@ class Backflip:
             return None
         if not heard.words:
             return "I couldn't make out any words. Please try again."
-        self.app.say(f"You said: {heard.words}")
+        self._asked(heard.words)
         self.app.set_active("Check what I heard  ·  Ctrl+Alt+Q cancels")
         choice = self.app.show_heard(heard, self.config["voice"]["run_after_seconds"], self.switch,
                                      unsure_seconds=15 if live else 60,
@@ -402,7 +463,7 @@ class Backflip:
                 self.app.set_note(self.usage.text())
 
         def show(text):
-            self.app.say(f"  {text}")
+            self.app.step(text)
             self.app.set_active(f"{text[:70]}  ·  Ctrl+Alt+Q stops")
 
         return Replies(hands, goal, draft, lambda question: self.ask_aloud(question, change=True), self.ask_text_aloud,
@@ -420,7 +481,7 @@ class Backflip:
 
     def study(self, question):
         """Searches in the background, so the next command can start straight away."""
-        switch, phone = StopSwitch(), self.from_phone
+        switch, phone, chat = StopSwitch(), self.from_phone, self.chat
         self.studies.add(switch)
 
         def work():
@@ -435,7 +496,7 @@ class Backflip:
                 answer = "Something went wrong while looking that up. Details are in logs/backflip.log."
             finally:
                 self.studies.discard(switch)
-            self.app.say(f"About \"{question}\": {answer}")
+            self._tell(f"About \"{question}\": {answer}", chat=chat)
             self.app.show_reply(answer, question)
             if phone:
                 self.phone.send(answer)
@@ -449,13 +510,35 @@ class Backflip:
 
     def _work_on(self, goal, trial=None):
         """Does what the user asked. In a test run, the trial answers the questions instead of the user."""
+        if trial:
+            return self._carry_out(goal, trial)[0]
+        words = goal.split("\n(The owner's own words")[0]
+        task = self.history.start_task(self.chat, words, "phone" if self.from_phone else "PC") if self.chat else None
+        self.app.begin_task(words, self.chat)
+        self.app.set_status(PLANNING)
+        state, reply = "failed", ""
+        try:
+            reply, worked = self._carry_out(goal, task=task)
+            state = "completed" if worked else "stopped"
+            return reply
+        except Stopped:
+            state = "stopped"
+            raise
+        finally:
+            self.app.set_pausing(False)
+            self.app.set_status(COMPLETED if state == "completed" else IDLE)
+            if task:
+                self.history.end_task(task, state, reply.removeprefix("Backflip: "))
+
+    def _carry_out(self, goal, trial=None, task=None):
+        """Returns (the reply, whether the goal was reached)."""
         name, steps = None, [goal]
         if not trial:
             reply = (self.shortcuts.answer(goal, self.ask_aloud, self.ask_text_aloud)
                      or self.lessons.answer(goal, self.ask_aloud))
             if reply:
                 self.log.info("lessons or shortcuts: answered")
-                return f"Backflip: {reply}"
+                return f"Backflip: {reply}", True
             name, steps = self.shortcuts.find(goal) or (None, [goal])
         self.app.set_active("Getting ready  ·  Ctrl+Alt+Q stops")
         from .actions import Hands
@@ -464,8 +547,13 @@ class Backflip:
             keys_present()  # reads .env again, in case a key was just added
             self.provider = make_provider(self.config, self.usage.count, self.app.say)
 
+        agent = None
+
         def show(step):
-            self.app.say(f"  {step}")
+            self.app.set_status(EXECUTING)
+            self.app.step(step)
+            if task:
+                self.history.add_step(task, STEP_NAMES.get(agent.kind, agent.kind))
             self.app.set_active(f"{step[:70]}  ·  Ctrl+Alt+Q stops")
 
         drawings = []
@@ -478,6 +566,7 @@ class Backflip:
 
         def run(goal):
             """Does one command. Returns (the reply, whether it worked)."""
+            nonlocal agent
             hands = Hands(self.switch, self.blocklist, trial.ask if trial else self.ask_carefully, apps, draw=draw,
                           move_banner=self.app.move_banner, ask_aloud=None if trial else self.ask_aloud,
                           one_window=self.config["one_window"])
@@ -497,10 +586,10 @@ class Backflip:
                 window = active_window()
                 if window and window.pid != os.getpid():
                     break
-            reply = self._run_steps(name, steps, run) if name else run(goal)[0]
+            reply, worked = self._run_steps(name, steps, run) if name else run(goal)
             if drawings:
                 self.app.show_reply(reply)
-            return f"Backflip: {reply}"
+            return f"Backflip: {reply}", worked
         finally:
             if in_the_way and not drawings and not trial:  # our window would cover what was marked
                 self.app.bring_back()
@@ -511,16 +600,18 @@ class Backflip:
         done = []
         for number, step in enumerate(steps, 1):
             self.switch.check()
-            self.app.say(f"Step {number} of {len(steps)}: {step}")
+            self.app.step(f"Step {number} of {len(steps)}: {step}")
             reply, worked = run(step)
             self.log.info("shortcut: step %s of %s worked: %s", number, len(steps), worked)
             done.append(f"{number}. {reply}")
             if not worked:
                 left = f" I left out the {len(steps) - number} after it." if number < len(steps) else ""
-                return f'"{name}" stopped at step {number} of {len(steps)}.{left}\n' + "\n".join(done)
-        return f'"{name}" is done.\n' + "\n".join(done)
+                return f'"{name}" stopped at step {number} of {len(steps)}.{left}\n' + "\n".join(done), False
+        return f'"{name}" is done.\n' + "\n".join(done), True
 
     def on_test(self, name):
+        if not self._busy():
+            self.chat = None  # tests are not kept in a chat
         if name == "stop":
             from .actions import circle_mouse
             self.start_task("Moving the mouse", lambda: circle_mouse(self.switch))
@@ -602,6 +693,7 @@ class Backflip:
             self.phone.stop()
             self.hotkey.stop()
             self.talk_key.stop()
+            self.history.close()
 
 
 def check():
@@ -615,9 +707,10 @@ def check():
         with uiautomation.UIAutomationInitializerInThread():
             uiautomation.GetRootControl().GetChildren()
     backflip = Backflip()
-    backflip.app.root.after(1500, backflip.app.close)
+    backflip.app.close_after(1.5)
+    log, window = backflip.log, type(backflip.app).__module__
     backflip.run()
-    backflip.log.info("check: every part loaded")
+    log.info("check: every part loaded, window %s", window)
 
 
 def main():

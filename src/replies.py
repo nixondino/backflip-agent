@@ -64,6 +64,7 @@ class Replies:
         if not self._look():
             raise hands.CannotDo("I can't read the messages in this chat app, so I can't tell when a new one comes.")
         while quiet < self.minutes * 60:
+            hands.switch.between_steps()
             now = self._look()
             if (now is None) != waiting:
                 waiting = now is None

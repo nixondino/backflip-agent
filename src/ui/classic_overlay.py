@@ -5,7 +5,7 @@ Main thread only.
 """
 import tkinter as tk
 
-from .windows import float_over
+from ..windows import float_over
 
 CLEAR = "#010203"  # this exact colour is shown as see-through
 INK = "#ff3b5c"

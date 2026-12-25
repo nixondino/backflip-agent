@@ -1,5 +1,8 @@
 # Backflip settings. API keys do not go here: they go in .env
 
+# "new" is the window with chats and steps. "classic" is the first, simpler one, which needs less memory.
+window: new
+
 hotkeys:
   stop: "<ctrl>+<alt>+q"
   talk: "<ctrl>+<alt>+<space>"   # hold it while you speak
@@ -72,6 +75,8 @@ blocked:
     - KeePass.exe
     - KeePassXC.exe
     - Dashlane.exe
+    - LastPass.exe
+    - terminal64.exe           # MetaTrader 5
   title_words:               # whole words found in the window title, any case
     - bank
     - banking
@@ -84,6 +89,9 @@ blocked:
     - 1password
     - bitwarden
     - password manager
+    - lastpass
+    - metatrader
+    - tradesea
 
 chats:
   # Every chat app the agent recognises. It asks before each send in these.

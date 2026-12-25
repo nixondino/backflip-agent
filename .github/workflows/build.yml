@@ -36,7 +36,7 @@ jobs:
             Remove-Item logs -Recurse -ErrorAction Ignore
             $app = Start-Process $program $runs[$program] -PassThru
             if (-not $app.WaitForExit(60000)) { $app.Kill(); "$program did not close by itself." }
-            if (-not (Select-String -Quiet "every part loaded" logs\backflip.log)) { "$program failed."; exit 1 }
+            if (-not (Select-String -Quiet "every part loaded, window src.ui.dashboard" logs\backflip.log)) { "$program failed."; exit 1 }
             "$program works."
           }
       - name: Check the parts of the test tasks that use no AI
@@ -45,4 +45,4 @@ jobs:
         run: |
           cd /d "D:\Backflip agent"
           .venv\Scripts\python -m pip install -q -r requirements-dev.txt
-          .venv\Scripts\python -m pytest -q tests/test_trials.py tests/test_commands.py tests/test_shortcuts.py
+          .venv\Scripts\python -m pytest -q tests/test_trials.py tests/test_commands.py tests/test_shortcuts.py tests/test_history.py tests/test_dashboard.py

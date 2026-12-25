@@ -225,6 +225,7 @@ class Agent:
         self.hands, self.provider = hands, provider
         self.ask_text, self.show, self.max_steps = ask_text, show, max_steps
         self.tools, self.files, self.notes, self.lessons = tools, [], [], []
+        self.kind = ""  # of the step it is on
         self.worked = False  # the last goal was reached
         self.system = SYSTEM.format(apps=", ".join(sorted(hands.apps)))
         graph = StateGraph(State)
@@ -249,6 +250,7 @@ class Agent:
 
     def _look(self, state):
         before = state.get("seen")
+        self.hands.switch.between_steps()
         try:
             seen = self.hands.observe()
         except Refused as reason:
@@ -318,6 +320,8 @@ class Agent:
         return {"reply": f"I stopped, because the AI kept giving an answer I can't use: {problem}."}
 
     def _act(self, state):
+        if self.hands.switch.is_paused:  # the screen may be different when it goes on, so choose again then
+            return {"action": {"action": "wait"}}
         action, kind = state["action"], state["action"]["action"]
         log.info("agent: step %s: %s", len(state["steps"]) + 1,
                  {k: v for k, v in action.items() if k in ("action", "control_id", "x", "y", "keys", "name", "risk")})
@@ -332,6 +336,7 @@ class Agent:
             if UNSENT in state["steps"]:
                 return {"reply": "It is in the chat box, but I have not sent it.", "worked_out": True}
             return {"steps": [*state["steps"], UNSENT]}
+        self.kind = kind
         self.show(action.get("reason") or kind)
         step = _summary(action, state["seen"])
         if kind == "ask_user":

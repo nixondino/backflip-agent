@@ -147,7 +147,7 @@ def test_voice_problems(monkeypatch):
 
 @pytest.fixture(scope="module")
 def backflip():
-    b = Backflip()
+    b = Backflip("classic")
     b.config["voice"]["run_after_seconds"] = 0.6
     b.talk_key.start()
     b.talk_key.wait()
@@ -320,7 +320,7 @@ def test_silence_is_not_sent(backflip, monkeypatch):
 
 @pytest.mark.parametrize("shape", ["circle", "box", "arrow"])
 def test_drawings_go_away(backflip, shape):
-    from src import overlay
+    from src.ui import classic_overlay as overlay
     window = overlay.draw(backflip.app.root, (300, 300, 400, 330), shape, "Click here", "Arial", seconds=0.2)
     backflip.app.root.update()
     assert window.winfo_viewable()

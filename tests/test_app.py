@@ -16,7 +16,7 @@ from src.main import Backflip
 
 @pytest.fixture(scope="module")
 def backflip():
-    b = Backflip()
+    b = Backflip("classic")
     b.hotkey.start()
     b.hotkey.wait()
     yield b

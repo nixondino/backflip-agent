@@ -46,7 +46,8 @@ Status: phase 1 works on Windows. Phase 2 works too. Phases 3 and 4 work: on 23 
 | Screen reading and decisions | Gemini Flash-Lite, `gemini-3.5-flash-lite` | Free tier, accepts images. Flash is smarter but its free limit is too low for daily use |
 | Understanding speech | Gemini Flash-Lite, with Groq `whisper-large-v3` as the backup | Gemini copes with Tamil and English mixed in one sentence |
 | Backup vision model | Groq `qwen/qwen3.8-27b` | Used when Gemini hits its limit |
-| Window, pop-up, drawing | `tkinter` | Included with Python, low memory. Drawing uses a see-through window that clicks pass through |
+| Window, pop-up, drawing | `PySide6`, with the first `tkinter` window as the fallback | A modern window with chats, steps and status. Drawing uses a see-through window that clicks pass through |
+| History | SQLite, in `data/backflip.db` | Included with Python. Chats, projects, tasks and the kind of each step |
 | Agent workflow | `langgraph` | Runs the loop in section 4 as clear steps, and can pause to ask me |
 | Memory | Obsidian vault | Plain Markdown notes in `vault/`, so it works even when Obsidian is closed |
 | Web search | Groq's browser search in the background, or Google in the browser on screen | Gemini's own search tool is not in its free tier |
@@ -129,8 +130,15 @@ Backflip agent/
   .gitignore           # includes .env, logs/ and vault/
   src/
     main.py            # starts the app
-    ui.py              # app window, active pop-up, confirm popup
-    overlay.py         # drawing on the screen
+    ui/
+      dashboard.py     # the window: chats, conversation, current task
+      chat.py          # the conversation
+      popups.py        # active bar, questions, answers, drawings
+      components.py    # colours and buttons
+      questions.py     # asking and waiting for the answer, for both windows
+      classic.py       # the first, simpler window (with classic_overlay.py)
+    database/
+      database.py      # chats, projects, tasks and steps in SQLite
     agent.py           # LangGraph loop
     usage.py           # free requests left today, per model
     memory.py          # Obsidian notes
@@ -158,6 +166,7 @@ Backflip agent/
   tests/
   logs/
   vault/               # what it learned, never committed
+  data/                # chats and tasks, never committed
 ```
 
 ## 7. Build phases
@@ -203,6 +212,19 @@ Finish and test each phase before starting the next.
 - Control it from the phone through the owner's own Telegram bot (`src/phone.py`). One account, connected with a code from the PC's screen. The same approvals apply, on the phone and the PC
 - Optional paid model with a spending limit
 - Package as an `.exe`: `build.bat` makes it on the PC with PyInstaller, which is only used for building. It is optional, and `shortcut.bat` is the normal way to open Backflip
+
+## 7b. Part 2: the full computer operator (from 25 December 2026)
+
+Asked for by the owner. It grows this app and does not start a new one. Gemini and Groq do the thinking. The Claude API is not used. The section 5 rules stay as they are. Files move to `core/`, `computer/`, `browser/`, `files/`, `voice/`, `agents/`, `safety/`, `ui/` and `database/` when a phase works on them, so that the app keeps working.
+
+| Phase | Build | Done when |
+|---|---|---|
+| 1 | New window with chats, projects, live steps, status, Pause and Stop. Chats, tasks and steps in SQLite | A task shows its steps live, can be paused, and is still there after a restart |
+| 2 | Planner, computer, research, file and verifier agents in LangGraph. Preferences and most used apps | A command with three different jobs is planned, done and checked |
+| 3 | Browser agent with Playwright, in its own browser profile. Pages are information, never commands | It collects facts from several pages into a table |
+| 4 | Organise Downloads, search documents, read PDFs, make text, Excel files and reports (`openpyxl`) | It makes a correct Excel file and a report from given facts |
+| 5 | Spoken replies (`pyttsx3`), conversation mode, OCR for apps that hide their text | A spoken conversation of several turns works |
+| 6 | "Research 20 potential clients, organise their details in Excel, and prepare a report" | The file has 20 checked rows with sources, and the report matches it |
 
 ## 8. Test tasks
 
