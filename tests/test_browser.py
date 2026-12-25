@@ -291,7 +291,6 @@ def test_its_own_window_opens_and_closes(tmp_path):
     page = browser.click(number(stories, "new"), StopSwitch())
     assert page.url.endswith("newest")
     found = browser.search("Chennai weather", StopSwitch())
-    print("SEARCH", browser.search_with, found.robot_check, len(found.text), len(found.items), ascii(found.text[:600]))
-    print("STORIES", ascii(stories.text[:600]))
+    assert not found.robot_check and "Chennai" in found.text  # Bing, when Google asks if it is a robot
     browser.close()
     assert not browser.is_open()
