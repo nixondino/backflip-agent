@@ -214,7 +214,7 @@ def picture_optional(seen, state):
 
 def with_results(action, results):
     """Puts the result of an earlier task where the model wrote {result 1}, so that it is copied exactly."""
-    if not results or not isinstance(action, dict) or not isinstance(action.get("text"), str):
+    if not results or not isinstance(action, dict):
         return action
 
     def fill(found):
@@ -223,7 +223,13 @@ def with_results(action, results):
             raise BadAction(f"There is no result {number}")
         return results[number - 1]
 
-    return {**action, "text": re.sub(r"\{result (\d+)\}", fill, action["text"])}
+    def filled(part):
+        return {**part, "text": re.sub(r"\{result (\d+)\}", fill, part["text"])} if isinstance(part, dict) and isinstance(part.get("text"), str) else part
+
+    action = filled(action)
+    if isinstance(action.get("sections"), list):  # of a report
+        action["sections"] = [filled(section) for section in action["sections"]]
+    return action
 
 
 def describe_screen(seen, note):
@@ -386,6 +392,8 @@ class Agent:
         try:
             note = self._perform(action, state)
             if note is not None:
+                if action.get("finishes") is True and note.startswith("Checked: ") and is_simple(state["goal"]):
+                    return {"reply": note.removeprefix("Checked: "), "worked_out": True}
                 return {"steps": [*state["steps"], f"{step} {note}".strip()], "failures": 0}
             self.hands.guide(action, state["seen"])
             if kind == "reply_for_me":

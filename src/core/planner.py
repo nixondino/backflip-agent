@@ -20,14 +20,16 @@ Split the owner's command into the fewest tasks that do it, in the right order. 
 - browser: works inside websites in a window of its own. Reads pages, goes from page to page, compares, fills in forms, and collects facts from
   one or more pages into a table file. It is not signed in to anything.
 - research: finds facts on the web without the screen, and gives them to the later tasks. One question for each task.
-- files: makes, finds, renames, moves and deletes folders and files, and writes new text files, without the screen.
+- files: works with folders, files and documents, without the screen. Makes, finds, renames, moves and deletes them, sorts a folder such as Downloads and undoes that,
+  searches inside documents, reads PDF, Word, Excel and text files and answers questions about them, makes Excel files, tidies and adds to them, and writes text files and Word reports.
 
 How to plan:
 - Work in one app is one task: "Open Notepad and write a shopping list" is one computer task.
 - Everything about one chat message, including finding its file, is one computer task.
 - When the owner only wants to open a site or see search results, or needs to be signed in, use computer. When a later task needs one fact, use research.
-- For a list or table of things from the web, for a certain website that has to be read, and for forms, use browser. Collecting and saving the table is one browser task.
-- When facts have to be typed into an app that the owner named, use computer for that. When the owner wants a text file or did not name an app, use files.
+- For a list or table of things from the web, for a certain website that has to be read, and for forms, use browser. Collecting and saving the table is one browser task, and its table is an Excel file.
+- Reading several documents, or making one file from them, is one files task. A report about a table that an earlier task saves is a files task: name that file in it.
+- When facts have to be typed into an app that the owner named, use computer for that. When the owner wants a text file, an Excel file or a report, or did not name an app, use files. Only opening a file to see it is for computer.
 - Keep the owner's names, numbers and quoted words exactly. A task must be clear by itself, without words such as "it" or "that".
 - When a task needs the result of an earlier task, say so: "write the result of task 1 in a new text file named Weather on the desktop".
 - Never add anything the owner did not ask for. Do not add tasks that check, save, close or tidy up. Never make up the words of a message.
@@ -53,10 +55,14 @@ def own_words(goal):
     return goal.split("\n(The owner's own words", 1)[0]
 
 
+DOCUMENTS = re.compile(r"\b(?:organi[sz]e|sort(?:ing)?|tidy|clean up|undo|pdfs?|excel|xlsx|docx|word (?:file|document)|documents?|report|invoices?|summari[sz]e|summary)\b",
+                       re.IGNORECASE)
+
+
 def may_need_a_plan(goal):
     """False for a command that is clearly one job. That saves a request."""
     words = own_words(goal)
-    return bool(SEVERAL.search(words) or WEBSITES.search(words))
+    return bool(SEVERAL.search(words) or WEBSITES.search(words) or DOCUMENTS.search(words))
 
 
 def refers_back(goal):

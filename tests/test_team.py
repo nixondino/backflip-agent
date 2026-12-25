@@ -5,10 +5,10 @@ pytest.importorskip("pyautogui", exc_type=Exception)
 
 from src.agents.file_agent import FileAgent
 from src.agents.research_agent import RULES, ResearchAgent
-from src.commands import Commands
 from src.core.executor import Team
 from src.core.planner import Planner, Task, may_need_a_plan, refers_back
 from src.core.verifier import Verifier
+from src.documents.jobs import Documents
 from src.providers.base import ProviderError
 from src.providers.groq import strict
 from src.safety import Stopped, StopSwitch
@@ -166,7 +166,7 @@ class Hands:
 
 class Tools:
     def __init__(self, folder):
-        self.commands, self.folder = Commands([str(folder)]), folder
+        self.documents, self.folder = Documents([str(folder)], [], folder.parent / "data"), folder
 
     def recall(self, goal):
         return []
@@ -177,7 +177,7 @@ class Tools:
         return sorted(self.folder.glob(f"*{name}*"))
 
     def command(self, hands, action, path):
-        return self.commands.run(hands, action, path)
+        return self.documents.run(hands, action, path)
 
 
 def act(kind, **more):

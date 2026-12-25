@@ -246,7 +246,14 @@ class Browser:
             raise PageProblem(problem[0].upper() + problem[1:])
 
     def _go(self, address):
-        self._ready().goto(address, wait_until="domcontentloaded", timeout=25000)
+        from playwright.sync_api import Error
+        try:
+            self._ready().goto(address, wait_until="domcontentloaded", timeout=25000)
+        except Error as error:
+            if "has been closed" not in str(error):
+                raise
+            self._context = None  # the owner closed the window a while ago, so open a new one
+            self._ready().goto(address, wait_until="domcontentloaded", timeout=25000)
         return self._read()
 
     def _use(self, number, job):

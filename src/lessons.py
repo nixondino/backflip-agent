@@ -19,7 +19,13 @@ FORGET = re.compile(START + r"forget\b(?:\s+(?:about|that|how to))?\W*(.*)", re.
 LIST = re.compile(START + r"(?:what (?:have|did) i (?:taught|teach|told|tell) you|(?:what do you remember|what did you learn)\b"
                   r"|(?:show|list)\b.*\b(?:lessons|i taught you))", re.IGNORECASE)
 SECRET = re.compile(r"\b(?:password|passcode|passwd|otp|pin|cvv|api key|secret key)\b.*(?:\bis\b|[:=]|\d)", re.IGNORECASE)
+INDIAN_PIN = re.compile(r"\bpin(?:\s?code)?\W{0,3}[1-9]\d{2}\s?\d{3}\b", re.IGNORECASE)  # part of an address, not a secret
 LONGEST, MOST = 500, 4000  # letters in one lesson, and in all that go to the AI with a command
+
+
+def holds_secret(text):
+    """True if a line of the text looks like a password, code or card number."""
+    return bool(SECRET.search(INDIAN_PIN.sub("", text))) or _is_card_number(text)
 
 
 class Lessons:

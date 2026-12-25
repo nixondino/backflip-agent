@@ -2,7 +2,7 @@
 
 A Windows desktop agent. You will give it a voice or text command, and it will look at the screen and use the mouse and keyboard to do the job. The full design is in [PLAN.md](PLAN.md).
 
-**Status: the first version is finished, and part 2 of the plan has started (phase 3 of 6: the browser agent).** It follows typed and spoken commands using Gemini, with Groq as a backup. It can write in chats, attach files, and look things up.
+**Status: the first version is finished, and part 2 of the plan has started (phase 4 of 6: files and documents).** It follows typed and spoken commands using Gemini, with Groq as a backup. It can write in chats, attach files, and look things up.
 
 ## Set up
 
@@ -50,12 +50,31 @@ The files agent can write new `.txt` and `.md` files. It never changes or replac
 For a command such as "Collect the 10 newest stories from news.ycombinator.com with their points, and save them as a table on my desktop", the browser agent opens a window of its own. It uses your Chrome, or Edge if Chrome does not open, with an empty profile in `data/browser`. So it is not signed in to your accounts, and your own browser stays as it is.
 
 - It reads the page itself, not a picture, so it does not need the mouse. You can go on working. The text of each page goes to Google, or to Groq as the backup.
-- Facts for a table are only accepted when they are really on the open page, and each row gets the address of its page. The table is saved as a `.csv` file, which opens in Excel. It never replaces a file.
+- Facts for a table are only accepted when they are really on the open page, and each row gets the address of its page. The table is saved as an Excel file, or as a `.csv` file if you ask for one. It never replaces a file.
 - It fills in forms with what you gave it, and shows you everything before it sends one. It never fills in passwords, codes, ID, card or bank numbers, never pays or orders, and never downloads files.
 - When a site asks if you are a robot, it does not answer. For searches it then uses Bing instead of Google. If a site needs you to sign in, you can do that yourself in its window. The window remembers it, so sign out there if you do not want that.
 - It follows links on pages. It asks before it opens an address that you did not name and that was not on a page. Sites on the blocked list are left at once, unread.
 
 To only open a website or see search results, such as "open YouTube", it still uses your normal browser. The settings are under `browser` in `config.yaml`.
+
+### Files and documents
+
+| Say, for example | What happens |
+|---|---|
+| "Organise my Downloads folder" | It shows how many files go in which folder, and asks. Folders that are there, shortcuts and unfinished downloads stay. "By month" and folders of your own work too |
+| "Undo the sorting" | The files of the last sorting go back |
+| "Find the document about the bus trip" | It looks inside PDF, Word, Excel, PowerPoint and text files, not only at names |
+| "How much is the rent in lease.pdf?" | It reads the document and answers |
+| "Make an Excel file of ..." | A new file with real numbers, formulas and totals |
+| "Sort sales.xlsx by amount, without double rows" | A tidy copy. Your file stays as it is |
+| "Add Tea, 3, 20 to Shopping.xlsx" | It asks first, and keeps a copy of the old file in `data/backup` |
+| "Write a report about sales.xlsx" | A Word report with headings and the table from the file |
+
+- It only works in the folders in `config.yaml`, never replaces a file, and only deletes after your yes, to the Recycle Bin.
+- Counts, sums and averages are worked out by code. When it writes from documents or from the web, a value that is not in them is refused.
+- **The text of a document that it reads goes to Google, or to Groq as the backup.** Lines that look like passwords, codes or card numbers are left out first. Do not ask it about papers that you want to keep fully private.
+- It cannot read scanned pages, files with a password, or the old `.doc`, `.xls` and `.ppt` kinds.
+- It does not add to Excel files with charts, pictures or macros, because saving could damage them.
 
 ### Preferences
 

@@ -7,13 +7,14 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import pytest
 
 pytest.importorskip("pyautogui", exc_type=Exception)
+openpyxl = pytest.importorskip("openpyxl")
 pytest.importorskip("playwright.sync_api", exc_type=ImportError)
 
 from src.agents.browser_agent import NEVER_FILL, BrowserAgent
 from src.browser.browser import Browser, PageProblem
 from src.browser.table import Table, is_on_page
-from src.commands import Commands
 from src.core.planner import may_need_a_plan
+from src.documents.jobs import Documents
 from src.safety import Stopped, StopSwitch
 from src.windows import ON_WINDOWS
 
@@ -184,7 +185,7 @@ class Hands:
 
 class Tools:
     def __init__(self, folder):
-        self.commands = Commands([str(folder)])
+        self.documents = Documents([str(folder)], [], folder.parent / "data")
 
     def recall(self, goal):
         return []
@@ -192,7 +193,7 @@ class Tools:
     taught = recall
 
     def command(self, hands, action, path):
-        return self.commands.run(hands, action, path)
+        return self.documents.run(hands, action, path)
 
 
 def work(browser, folder, ai, goal, answer=True, start=""):
@@ -218,8 +219,15 @@ def test_it_collects_from_several_pages_and_saves(browser, site, tmp_path):
     reply, agent, hands = work(browser, tmp_path, ai, "collect the shops in a table", start=site)
     assert agent.worked and reply.startswith("I saved 3 shops.") and "Asha Tailors | 044 5550 7777" in reply and not hands.asked
     assert '"Invented" is not on this page' in ai.prompts[1] and "3 rows" in ai.prompts[-1]
+    rows = list(openpyxl.load_workbook(tmp_path / "Documents" / "Shops.xlsx").active.values)
+    assert len(rows) == 4 and rows[3] == ("Asha Tailors", "044 5550 7777", f"{site}/more")
+
+
+def test_a_csv_file_when_the_owner_wants_one(browser, site, tmp_path):
+    ai = AI({**COLUMNS, "rows": [["Blue Cycles", "044 5550 9876"]]}, {"action": "save_table", "name": "Shops.csv"}, {"action": "done", "summary": "ok"})
+    work(browser, tmp_path, ai, "save it as csv", start=site)
     lines = (tmp_path / "Documents" / "Shops.csv").read_text(encoding="utf-8-sig").splitlines()
-    assert len(lines) == 4 and lines[3] == f"Asha Tailors,044 5550 7777,{site}/more"
+    assert lines[1].startswith(f"Blue Cycles,044 5550 9876,{site}")
 
 
 def test_a_page_cannot_give_orders_or_get_information_out(browser, site, tmp_path):

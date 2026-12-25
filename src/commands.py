@@ -15,7 +15,7 @@ from urllib.parse import quote_plus, urlsplit
 import pyautogui
 
 from .files import SKIPPED_FOLDERS, is_secret
-from .lessons import SECRET
+from .lessons import holds_secret
 from .safety import _is_card_number
 from .windows import ON_WINDOWS
 
@@ -94,6 +94,8 @@ def web_address(text, goal, blocked):
 
 
 class Commands:
+    uses_file = USES_FILE
+
     def __init__(self, folders, blocked=()):
         self.places, self.blocked = places(folders), [word.lower() for word in blocked]
 
@@ -102,10 +104,16 @@ class Commands:
         hands.switch.check()
         self.hands = hands
         kind = action["action"]
-        if kind in USES_FILE:
+        if kind in self.uses_file:
             self._check_ours(path)
+        return f"Checked: {self.safely(hands, kind, lambda: getattr(self, f'_{kind}')(action, path))}"
+
+    def safely(self, hands, kind, job):
+        """Runs a job, and says in plain words what went wrong."""
+        hands.switch.check()
+        self.hands = hands
         try:
-            note = getattr(self, f"_{kind}")(action, path)
+            result = job()
         except ValueError as error:
             raise hands.Refused(str(error)) from error
         except FileExistsError as error:
@@ -116,7 +124,7 @@ class Commands:
             log.warning("command: %s: %s", kind, type(error).__name__)
             raise hands.Refused("Windows could not do that") from error
         log.info("command: %s worked", kind)
-        return f"Checked: {note}"
+        return result
 
     # ---- where things are ----
     def _inside(self, path):
@@ -181,7 +189,7 @@ class Commands:
         table = action.get("for_excel") is True  # only code can set this, for a table it made itself
         if not table and not name.lower().endswith((".txt", ".md")):
             name += ".txt"
-        if is_secret(name) or _is_card_number(text) or SECRET.search(text):
+        if is_secret(name) or holds_secret(text):
             raise ValueError("I don't write passwords, codes or card numbers in files")
         path = self._place(action.get("place") or "documents") / self._name(name)
         with open(path, "x", encoding="utf-8-sig" if table else "utf-8") as file:  # x: only if it is not there yet

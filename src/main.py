@@ -9,7 +9,7 @@ from . import files
 from .apps import start_menu
 from .core.planner import AGENTS, Planner, may_need_a_plan, own_words, refers_back
 from .browser.browser import Browser
-from .config import keys_present, load_config, setup_logging
+from .config import ROOT, keys_present, load_config, setup_logging
 from .database.database import PREFERENCES, History
 from .hotkey import listen, listen_while_held
 from .lessons import Lessons
@@ -35,7 +35,9 @@ STEP_NAMES = {
     "search": "Searched", "volume": "Changed the volume", "look_up": "Looked something up", "study": "Studied something",
     "search_web": "Searched the web", "open_page": "Opened a page", "fill": "Filled in a box", "choose": "Chose from a list",
     "press_enter": "Pressed Enter", "go_back": "Went back", "read_more": "Read on", "collect": "Collected facts",
-    "save_table": "Saved the table", "note": "Noted a fact",
+    "save_table": "Saved the table", "list_folder": "Looked in a folder", "search_documents": "Searched in documents",
+    "read_document": "Read a document", "organise": "Sorted a folder", "undo_organise": "Undid the sorting", "make_excel": "Made an Excel file",
+    "tidy_table": "Tidied a table", "add_rows": "Added rows", "write_report": "Wrote a report", "note": "Noted a fact",
     "draw": "Drew on the screen",
 }
 STOP_LISTENING = re.compile(r"\W*(?:please\W+)?(?:stop|quit|end|turn off)\W+(?:the\W+)?listening\b", re.IGNORECASE)
@@ -482,8 +484,12 @@ class Backflip:
                        show, self.config["chats"]["reply_minutes"], lessons).run(who)
 
     def command(self, hands, action, path):
-        from .commands import Commands
-        return Commands(self.config["files"]["folders"], self.config["blocked"]["title_words"]).run(hands, action, path)
+        return self.documents.run(hands, action, path)
+
+    @property
+    def documents(self):
+        from .documents.jobs import Documents
+        return Documents(self.config["files"]["folders"], self.config["blocked"]["title_words"], ROOT / "data")
 
     def _researcher(self):
         return Researcher(self.config["research"], self.provider, self.memory, self.usage.count)
@@ -676,6 +682,7 @@ class Backflip:
 
         def in_files(text, background, results):
             agent = new_agent(FileAgent, new_hands())
+            agent.max_steps = self.config["files"]["max_steps"]
             return agent.run(text, goal, background, results), agent.worked, agent.owner_said_no
 
         def in_browser(text, background, results):
@@ -805,7 +812,13 @@ def check():
     from . import controls, practice, voice  # noqa: F401
     from .agents import browser_agent, file_agent, research_agent  # noqa: F401
     from .core import executor, verifier  # noqa: F401
+    from .documents import jobs  # noqa: F401
     from playwright import sync_api  # noqa: F401
+    import docx
+    import openpyxl
+    import pypdf  # noqa: F401
+    docx.Document()  # these two need files of their own
+    openpyxl.Workbook()
     from .providers import gemini, groq  # noqa: F401
     if ON_WINDOWS:
         import sounddevice

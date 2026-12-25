@@ -25,7 +25,7 @@ SCHEMA = {
         "columns": {"type": "array", "items": {"type": "string"}, "description": "For collect: the column names, always the same ones"},
         "rows": {"type": "array", "items": {"type": "array", "items": {"type": "string"}},
                  "description": "For collect: one list for each row, with one value for each column. Use \"\" for what is not on the page"},
-        "name": {"type": "string", "description": "For save_table: the file name"},
+        "name": {"type": "string", "description": "For save_table: the file name. It becomes an Excel file, or a .csv file if the name ends in .csv"},
         "place": {"type": "string", "description": "For save_table: the folder, such as desktop. Without it, documents"},
         "question": {"type": "string", "description": "For ask_user"},
         "summary": {"type": "string", "description": "For done: what happened, or the full answer"},
@@ -210,9 +210,13 @@ class BrowserAgent(Agent):
     def _save_table(self, action, _):
         if not self.table.rows:
             raise Refused("The table is empty. Use collect first")
-        name = re.sub(r"\.(csv|xlsx?|txt)$", "", action["name"].strip(), flags=re.IGNORECASE) + ".csv"
-        file = {"action": "write_file", "name": name, "text": self.table.as_csv(), "place": action.get("place") or "", "for_excel": True}
-        return self.tools.command(self.hands, file, None)
+        name, place = re.sub(r"\.(csv|xlsx?|txt)$", "", action["name"].strip(), flags=re.IGNORECASE), action.get("place") or ""
+        if action["name"].strip().lower().endswith(".csv"):
+            return self.tools.command(self.hands, {"action": "write_file", "name": f"{name}.csv", "text": self.table.as_csv(), "place": place,
+                                                   "for_excel": True}, None)
+        rows = [[*row, " ".join(sources)] for row, sources in zip(self.table.rows, self.table.sources)]
+        return self.tools.command(self.hands, {"action": "make_excel", "name": name, "columns": [*self.table.columns, "Source"], "rows": rows,
+                                               "place": place, "from_web": True}, None)
 
     # ---- asking first ----
     def _ask(self, question, small=False):
