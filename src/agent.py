@@ -28,7 +28,7 @@ SCHEMA = {
         "target": {"type": "string", "description": "For clicks: the name of the person, chat or button you mean to click"},
         "x": {"type": "number", "description": "For clicks with no matching control: 0 is left, 1000 is right"},
         "y": {"type": "number", "description": "For clicks with no matching control: 0 is top, 1000 is bottom"},
-        "text": {"type": "string", "description": "For delete_message: words from the message, or leave it out for the newest one. For type_text and send_message, with real line breaks between lines and no key names such as {ENTER}. For draw: a short label"},
+        "text": {"type": "string", "description": "Always needed for send_message (the message itself) and type_text, with real line breaks between lines and no key names such as {ENTER}. For draw: a short label. For delete_message: words from the message, and only there it can be left out, to mean the newest one"},
         "keys": {"type": "string", "description": "For press_keys, such as ctrl+n or enter"},
         "shape": {"type": "string", "enum": ["circle", "box", "arrow"], "description": "For draw"},
         "direction": {"type": "string", "enum": ["up", "down", "left", "right"]},
