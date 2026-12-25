@@ -60,7 +60,8 @@ BEFORE = """
 The conversation so far, only to understand what comes now:
 {}
 Something that goes on with this conversation, such as "and tomorrow?", "the second one" or "thanks", is for the assistant
-and makes sense. Write it in command as it was said, and do not answer it yourself."""
+and makes sense. Write it in command as it was said, and do not answer it yourself.
+The owner is in the middle of this conversation. So here, a question or request that could be meant for the assistant is for it, also when in doubt."""
 LIVE_SCHEMA = {**SCHEMA, "properties": {**SCHEMA["properties"], "for_me": {"type": "boolean"}},
                "required": [*SCHEMA["required"], "for_me"]}
 ANSWER = """You listen to the owner of a Windows PC. Their computer assistant has just asked them:

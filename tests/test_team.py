@@ -142,8 +142,8 @@ def test_stopping():
 
 def test_research_has_its_own_rules():
     asked = []
-    researcher = type("R", (), {"look_up": lambda self, *what: asked.append(what) or "5"})()
-    assert ResearchAgent(researcher, "switch").run("Price?", "about tea") == "5" and asked == [("Price?", "switch", RULES, "about tea")]
+    researcher = type("R", (), {"look_up": lambda self, *what, only_checked: asked.append(what) or "5"})()
+    assert ResearchAgent(researcher, "switch").run("Price?", "about tea") == ("5", True) and asked == [("Price?", "switch", RULES, "about tea")]
 
 
 # ---- the file agent, with real files ----

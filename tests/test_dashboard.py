@@ -116,7 +116,7 @@ def test_a_command_with_several_jobs(backflip, slow, monkeypatch):
         pass
 
     monkeypatch.setattr(file_agent, "FileAgent", Files)
-    monkeypatch.setattr(research_agent.ResearchAgent, "run", lambda self, question, background="": "31 degrees")
+    monkeypatch.setattr(research_agent.ResearchAgent, "run", lambda self, question, background="": ("31 degrees", True))
     monkeypatch.setattr(backflip, "provider", Planned(("research", "Weather in Chennai?"), ("files", "Write result 1 in a file"),
                                                       ("computer", "Open Notepad")))
     goal = "find the weather, save it in a file and then open Notepad"
@@ -419,3 +419,26 @@ def test_the_voice_button_is_remembered(backflip, monkeypatch):
     monkeypatch.setattr(backflip.speaker, "say", lambda text: None)
     backflip.app.speaks.click()
     assert pump(backflip, lambda: "on" in backflip.app.speaks.text()) and "speak" not in backflip.history.preferences()
+
+
+@pytest.mark.parametrize("yes", [True, False])
+def test_a_follow_up_that_it_is_not_sure_about(backflip, monkeypatch, yes):
+    """Just after an answer it asks, and does not silently ignore it. Later talk in the room is ignored."""
+    said, ran, threads_heard = ["first", "and tomorrow", "something else", "stop listening"], [], []
+
+    def understand(sound, settings, switch, gemini, count, live, names, before):
+        text = sound.decode()
+        return voice.Heard(text, text, True, text in ("first", "stop listening"))
+
+    monkeypatch.setattr(voice, "hear", lambda ended, switch, seconds: said.pop(0).encode())
+    monkeypatch.setattr(voice, "understand", understand)
+    monkeypatch.setattr(backflip, "_hear_answer", lambda ended, words, busy: yes if threads_heard.append(1) or len(threads_heard) > 1 else True)
+    monkeypatch.setattr(backflip, "provider", type("P", (), {"providers": []})())
+    monkeypatch.setattr(backflip, "_work_on", lambda goal: ran.append(goal) or ("Backflip: 31 degrees" if goal == "first" else None))
+    titles_shown, show = [], backflip.app.card.show
+    monkeypatch.setattr(backflip.app.card, "show", lambda title, *more: titles_shown.append(title) or show(title, *more))
+    backflip.app.listen.click()
+    assert pump(backflip, lambda: not backflip.live and not backflip.worker.is_alive(), 15)
+    pump(backflip, lambda: False, 0.1)
+    assert titles_shown.count("Was that for me?") == 1 and ran == (["first", "and tomorrow"] if yes else ["first"])
+    backflip.app.card.close()

@@ -71,6 +71,7 @@ class Backflip:
         self.talk_key = listen_while_held(self.config["hotkeys"]["talk"],
                                           lambda: self.on_talk(True), lambda: self.on_talk(False))
         self.let_go = threading.Event()  # set when the talk key is released
+        self.follow_up_until = 0  # just after an answer, what is said is probably meant for Backflip
         self.live = self.waiting = False  # listening is on, and it is waiting for somebody to speak
         self.typed, self.end_wait = None, threading.Event()  # typed is what to do instead of listening
         self.from_phone = self.typed_on_phone = False  # the task that runs now came from the phone
@@ -326,7 +327,7 @@ class Backflip:
 
     def _listen_live(self):
         """Hears one command after another until it is turned off."""
-        limit, failed = self.config["voice"]["live_minutes"] * 60, 0
+        limit, failed, answered = self.config["voice"]["live_minutes"] * 60, 0, False
         end = time.monotonic() + limit
         self.app.say("I'm listening. Just speak, and stop for a moment when you have finished. You can also ask me something, and go on from my answer.")
         try:
@@ -338,6 +339,8 @@ class Backflip:
                     self.app.set_active("Speaking  ·  Ctrl+Alt+Space skips it")
                     while self.speaker.sounding() and not self.end_wait.is_set():
                         self.switch.sleep(0.05)
+                if answered:
+                    self.follow_up_until, answered = time.monotonic() + 45, False
                 self.app.set_active("Listening  ·  just speak. Ctrl+Alt+Q turns this off")
                 if not self.live:  # it was turned off just now
                     break
@@ -362,6 +365,7 @@ class Backflip:
                         raise
                     reply = str(error)
                 if reply:
+                    answered = True
                     reply = reply.removeprefix("Backflip: ")
                     self._tell(reply)
                     self.app.show_reply(reply)
@@ -382,20 +386,32 @@ class Backflip:
         heard = voice.understand(sound, self.config["voice"], self.switch, gemini, self.usage.count, live,
                                  names=self.shortcuts.names(), before=self._said_before() if live else "")
         self.app.set_note(self.usage.text())
+        title = None
+        if live and heard.words and not heard.for_me and time.monotonic() < self.follow_up_until and len(heard.words.split()) <= 12:
+            # Just after an answer it is probably a follow-up, so ask instead of ignoring it. Only once after each answer.
+            self.log.info("voice: maybe a follow-up, so I ask")
+            heard.clear, heard.for_me, title = False, True, "Was that for me?"
+            self.follow_up_until = 0
         if live and not (heard.words and heard.for_me):
             self.log.info("voice: talk that was not for me")  # never what was said
             return None
         if live and STOP_LISTENING.match(heard.command):
+            self.log.info("voice: the owner said to stop listening")
             self.live = False
             return None
         if not heard.words:
             return "I couldn't make out any words. Please try again."
-        self._asked(heard.words)
+        if not title:
+            self._asked(heard.words)
         self.app.set_active("Check what I heard  ·  Ctrl+Alt+Q cancels")
         seconds = self.config["voice"]["conversation_seconds" if live else "run_after_seconds"]
         choice = self.app.show_heard(heard, seconds, self.switch,
-                                     unsure_seconds=15 if live else 60,
+                                     unsure_seconds=15 if live else 60, title=title,
                                      listen=lambda ended, busy: self._hear_answer(ended, voice.run_or_not, busy))
+        if title and choice == "cancel":
+            return None
+        if title:
+            self._asked(heard.words)
         if choice != "run":
             return "OK, I won't run that." if choice == "cancel" else "Change the words, then press Enter."
         return self._work_on(heard.goal)
@@ -743,7 +759,7 @@ class Backflip:
             self.app.set_active("Searching the web  ·  Ctrl+Alt+Q stops")
             if saved:
                 self.history.add_step(saved, "Searched the web")
-            return ResearchAgent(self._researcher(), self.switch).run(text, background if results else ""), True, False
+            return *ResearchAgent(self._researcher(), self.switch).run(text, background if results else ""), False
 
         agents = {"computer": on_screen, "files": in_files, "research": on_the_web, "browser": in_browser}
         planner = Planner(self.provider, self.switch, self.taught(goal))

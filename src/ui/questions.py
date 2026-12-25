@@ -46,7 +46,7 @@ class Questions:
         offer(text, seconds) puts what was heard in the box."""
         return self._wait_for_answer(question, True, 300, listen, secret) or None
 
-    def show_heard(self, heard, seconds, switch, unsure_seconds=60, listen=None):
+    def show_heard(self, heard, seconds, switch, unsure_seconds=60, listen=None, title=None):
         """Shows what was heard. Returns "run", "cancel" or "edit".
 
         When it was clear, no answer means "run". When it was not, it means "cancel".
@@ -61,7 +61,7 @@ class Questions:
             if choice == "edit":
                 self._edit(text)
 
-        title = f"I'll do this in {seconds} seconds" if heard.clear else "I'm not sure I understood. Is this right?"
+        title = title or (f"I'll do this in {seconds} seconds" if heard.clear else "I'm not sure I understood. Is this right?")
         shown = text if heard.words == text else f"{text}\n\nYou said: {heard.words}"
         if listen:
             shown += "\n\nI'm listening: say \"yes\" or \"no\"."

@@ -35,6 +35,7 @@ explanations, ideas, simple sums and what you can do.
 - When it is not clear what the owner wants, ask it in reply in one short question. The answer comes as the next command.
 
 How to plan:
+- When research could not search the web, give the same question to browser.
 - Work in one app is one task: "Open Notepad and write a shopping list" is one computer task.
 - Everything about one chat message, including finding its file, is one computer task.
 - When the owner only wants to open a site or see search results, or needs to be signed in, use computer. When a later task needs one fact, use research.

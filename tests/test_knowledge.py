@@ -92,6 +92,27 @@ def test_without_search_it_says_so(tmp_path, monkeypatch, status, key):
     assert "checked_online: false" in (tmp_path / "Learned" / "Why.md").read_text()
 
 
+def test_it_asks_again_when_the_model_does_not_search(tmp_path, monkeypatch):
+    """Groq now and then answers: Tool choice is required, but model did not call a tool."""
+    from src.agents.research_agent import ResearchAgent
+    monkeypatch.setenv("GROQ_API_KEY", "k")
+    models, fails = [], [2]
+
+    def post(url, body, headers):
+        models.append(body["model"])
+        assert "Today is " in body["messages"][1]["content"]
+        if len(models) <= fails[0]:
+            return 400, {"error": {"message": "Tool choice is required, but model did not call a tool"}}, {}
+        return 200, {"choices": [{"message": {"content": "31 degrees\nSources: https://a.in/x"}}]}, {}
+
+    agent = ResearchAgent(Researcher({"model": "small", "backup": "big"}, FakeAI(), Memory(tmp_path), post=post), StopSwitch())
+    assert agent.run("Weather?") == ("31 degrees\n\nSources: https://a.in/x", True) and models == ["small", "small", "big"]
+    models.clear()
+    fails[0] = 9
+    assert agent.run("News?") == ("I couldn't search the web for this just now.", False) and len(models) == 3
+    assert not (tmp_path / "Learned" / "News.md").exists()  # nothing is learned from that
+
+
 def test_no_answer_at_all(tmp_path, monkeypatch):
     r = researcher(tmp_path, monkeypatch, 500, {})
     r.provider.decide = lambda *a, **k: {}

@@ -245,7 +245,7 @@ def test_open_microphone_ignores_other_talk(monkeypatch):
 
 def test_listen_button_runs_one_command_after_another(backflip, monkeypatch):
     from src.safety import MOVED
-    said, ran, heard_by = ["open notepad", "blah", "open calculator", "stop listening"], [], []
+    said, ran, heard_by = ["blah", "open notepad", "open calculator", "stop listening"], [], []
 
     def hear(ended, switch, wait_seconds):
         if len(ran) == 2 and not heard_by:  # let the owner type one in between

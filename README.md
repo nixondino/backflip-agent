@@ -52,6 +52,8 @@ Click **Listen** and have a conversation. Backflip listens, does or answers what
 - **Voice: on / off** next to the box turns the spoken answers on or off, also for typed commands. Long answers are cut short, and the rest is on the screen.
 - `Ctrl+Alt+Space` skips what it is saying. `Ctrl+Alt+Q` stops everything.
 - While it speaks, the microphone is ignored. So it can never take its own voice for your "yes".
+- Talk that is not meant for Backflip is ignored. In the 45 seconds after an answer it may ask "Was that for me?" instead. Say yes or no.
+- When Groq's web search fails, it tries again, and then uses its own browser window. If that fails too, it says so, and the task is not shown as Completed.
 - With **Listen** on, it starts 2 seconds after it shows what it heard, instead of 4 (`conversation_seconds` in `config.yaml`).
 - The voices are the ones in Windows, and the sound is made on your PC. To choose one, put a part of its name in `voice: speaker`. More voices: Windows Settings > Time & language > Speech.
 

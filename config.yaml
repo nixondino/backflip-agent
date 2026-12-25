@@ -64,6 +64,7 @@ files:
 # Looks things up on the web in the background. About 100 free searches a day.
 research:
   model: openai/gpt-oss-20b
+  backup: openai/gpt-oss-120b   # used when the first one does not search
 
 # Backflip's own browser window. It uses your Chrome or Edge with an empty profile, so it is not signed in to your accounts.
 browser:
