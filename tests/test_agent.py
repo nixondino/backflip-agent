@@ -597,3 +597,14 @@ def test_lessons_are_kept_apart_from_notes():
     run_with(FakeTools(), ai)
     lessons, notes = ai.prompts[0].index("Lessons from the owner"), ai.prompts[0].index("Your notes from earlier look-ups")
     assert lessons < ai.prompts[0].index("open Documents first") < notes < ai.prompts[0].index("Turn it off and on")
+
+
+def test_a_click_that_worked_is_not_repeated_by_mistake():
+    """From a real run: one Part was asked for, and three were made."""
+    first, near = ({"reason": "x", "action": "click", "x": x, "y": 107, "risk": "low"} for x in (311, 313))
+    ai = FakeAI(first, near, DONE)
+    reply, hands = run(ai)
+    assert reply == "All done" and hands.done == ["click"]
+    assert "The window changed after it" in ai.prompts[1] and "so it worked" in ai.prompts[2]
+    assert run(FakeAI(first, near, near, DONE))[1].done == ["click"] * 2  # it can insist, such as for 5 and 5 again
+    assert run(FakeAI(first, {**near, "x": 600}, DONE))[1].done == ["click"] * 2

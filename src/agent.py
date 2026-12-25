@@ -144,6 +144,7 @@ class State(TypedDict, total=False):
     failures: int
     unchanged: int
     tried: list
+    worked: Any  # the last action, if the window changed after it
     reply: str
 
 
@@ -158,6 +159,15 @@ def _same(before, now):
         return False
     return (before.window == now.window and before.controls == now.controls
             and screen.looks_same(before.image, now.image))
+
+
+def _same_click(before, now):
+    """True for the same click on the same place, or on a place right next to it."""
+    if not before or before["action"] != now["action"] or "click" not in now["action"]:
+        return False
+    if now.get("control_id") is not None or before.get("control_id") is not None:
+        return now.get("control_id") == before.get("control_id")
+    return all(abs(now[k] - before[k]) <= 15 for k in ("x", "y"))
 
 
 def _essence(action):
@@ -234,16 +244,17 @@ class Agent:
         target = before and before.control(state["action"].get("control_id")) if last else None
         text_box = last == "click" and target and target.kind in ("Edit", "Document")  # only moves the cursor
         if last not in CHANGES_SCREEN or state["failures"] or text_box:
-            return {"seen": seen}
+            return {"seen": seen, "worked": None}
         if not _same(before, seen):
-            return {"seen": seen, "unchanged": 0, "tried": []}
+            steps = [*state["steps"][:-1], state["steps"][-1] + " The window changed after it."]
+            return {"seen": seen, "unchanged": 0, "tried": [], "steps": steps, "worked": state["action"]}
         unchanged = state["unchanged"] + 1
         log.info("agent: nothing changed, %s in a row", unchanged)
         if unchanged >= 5:
             return {"seen": seen, "reply": "I got stuck, because my last 5 steps changed nothing. Could you tell me "
                                            "more exactly what to click or where to go?"}
         steps = [*state["steps"][:-1], state["steps"][-1] + " Nothing visible changed."]
-        return {"seen": seen, "unchanged": unchanged, "steps": steps}
+        return {"seen": seen, "unchanged": unchanged, "steps": steps, "worked": None}
 
     def _think(self, state):
         steps, seen = state["steps"], state["seen"]
@@ -260,9 +271,9 @@ class Agent:
             prompt += (f"\n\nYour last {state['unchanged']} steps changed nothing. "
                        "Try a clearly different way, or use ask_user.")
         optional = picture_optional(seen, state)
-        complaint, schema = "", SCHEMA
+        complaint, schema, asked = "", SCHEMA, False
         stuck = {"hard": True} if state["failures"] or state["unchanged"] else {}
-        for _ in range(3):
+        for _ in range(4):
             action = None
             self.hands.switch.check()
             try:
@@ -273,6 +284,13 @@ class Agent:
                 validate(action, seen or Observation(None), self.hands.apps)
                 if state["tried"].count(_essence(action)) >= 2:
                     raise Repeated("That was tried twice and changed nothing, so choose something else")
+                if not asked and _same_click(state.get("worked"), action):  # such as adding the same thing twice
+                    asked = True
+                    log.info("agent: the same click again after it worked, so ask once more")
+                    complaint = ("\n\nYou chose the same click as in the last step, but the window changed after it, so it "
+                                 "worked. Look at the picture again. If the goal is reached, use done. Choose the same "
+                                 "click only if the owner's goal really needs it once more.")
+                    continue
                 return {"action": action}
             except (BadAction, ValueError) as error:
                 log.warning("agent: bad answer: %s", error)
