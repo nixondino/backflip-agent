@@ -286,5 +286,12 @@ def test_website_commands_are_planned():
 def test_its_own_window_opens_and_closes(tmp_path):
     browser = Browser(folder=tmp_path / "browser")
     assert browser.open("https://example.com", StopSwitch()).title == "Example Domain"
+    stories = browser.open("https://news.ycombinator.com", StopSwitch())
+    assert "points" in stories.text and len(stories.items) > 60
+    page = browser.click(number(stories, "new"), StopSwitch())
+    assert page.url.endswith("newest")
+    found = browser.search("Chennai weather", StopSwitch())
+    print("SEARCH", browser.search_with, found.robot_check, len(found.text), len(found.items), ascii(found.text[:600]))
+    print("STORIES", ascii(stories.text[:600]))
     browser.close()
     assert not browser.is_open()
