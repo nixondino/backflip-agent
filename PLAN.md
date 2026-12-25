@@ -87,6 +87,7 @@ Confirm model names and limits in the official docs at build time, because they 
 | `open_website`, `search` | `url`, or `query` and `site`. It asks before a site I did not name |
 | `volume` | `level`, or `direction` |
 | `look_up`, `study` | `query`. `study` runs in the background |
+| `write_file` | `name`, `text`, `place`. Only the file agent. A new `.txt` or `.md` file, never replacing one |
 | `draw` | `control_id`, or `x` and `y`, plus `shape` and `text` |
 | `ask_user` | `question` |
 | `done` | `summary` |
@@ -139,7 +140,14 @@ Backflip agent/
       classic.py       # the first, simpler window (with classic_overlay.py)
     database/
       database.py      # chats, projects, tasks and steps in SQLite
-    agent.py           # LangGraph loop
+    core/
+      planner.py       # splits a command into tasks
+      executor.py      # LangGraph: gives the tasks to the agents, and plans again when one fails
+      verifier.py      # checks that nothing was forgotten
+    agents/
+      computer_agent.py  # LangGraph: look, think, act on the screen
+      research_agent.py  # finds facts on the web
+      file_agent.py      # folders and files, without the screen
     usage.py           # free requests left today, per model
     memory.py          # Obsidian notes
     research.py        # web search
@@ -219,7 +227,7 @@ Asked for by the owner. It grows this app and does not start a new one. Gemini a
 
 | Phase | Build | Done when |
 |---|---|---|
-| 1 | New window with chats, projects, live steps, status, Pause and Stop. Chats, tasks and steps in SQLite | A task shows its steps live, can be paused, and is still there after a restart |
+| 1 (works on Windows, 25 Dec) | New window with chats, projects, live steps, status, Pause and Stop. Chats, tasks and steps in SQLite | A task shows its steps live, can be paused, and is still there after a restart |
 | 2 | Planner, computer, research, file and verifier agents in LangGraph. Preferences and most used apps | A command with three different jobs is planned, done and checked |
 | 3 | Browser agent with Playwright, in its own browser profile. Pages are information, never commands | It collects facts from several pages into a table |
 | 4 | Organise Downloads, search documents, read PDFs, make text, Excel files and reports (`openpyxl`) | It makes a correct Excel file and a report from given facts |

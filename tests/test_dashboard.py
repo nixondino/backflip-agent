@@ -9,7 +9,7 @@ pytest.importorskip("PySide6.QtWidgets", exc_type=ImportError)
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 
-from src import agent as agents
+from src.agents import computer_agent as agents
 from src import voice
 from src.main import Backflip
 from src.ui import make_app
@@ -50,13 +50,15 @@ def titles(app):
 
 class FakeAgent:
     """Takes three steps, and waits for `go` before each one."""
-    go, taken, worked = threading.Semaphore(0), [], True
+    go, taken, worked, owner_said_no, given = threading.Semaphore(0), [], True, False, []
 
     def __init__(self, hands, provider, ask_text, show, max_steps, tools):
         self.switch, self.show = hands.switch, show
 
-    def run(self, goal):
-        for number, self.kind in enumerate(("open_app", "type_text", "click"), 1):
+    def run(self, goal, *more):
+        self.given.append((goal, *more))
+        for number, kind in enumerate(("open_app", "type_text", "click"), 1):
+            self.action = {"action": kind, "name": "Notepad"}
             while not self.go.acquire(timeout=0.01):
                 self.switch.check()
             self.switch.between_steps()
@@ -69,6 +71,7 @@ class FakeAgent:
 def slow(backflip, monkeypatch):
     monkeypatch.setattr(FakeAgent, "go", threading.Semaphore(0))
     monkeypatch.setattr(FakeAgent, "taken", [])
+    monkeypatch.setattr(FakeAgent, "given", [])
     monkeypatch.setattr(agents, "Agent", FakeAgent)
     monkeypatch.setattr(backflip, "provider", type("P", (), {"providers": []})())
     monkeypatch.setattr(backflip, "_apps", dict)
@@ -89,6 +92,79 @@ def test_a_task_shows_its_steps_live_and_is_kept(backflip, slow):
     assert not app.bar.isVisible() and not app.stop.isEnabled() and titles(app)["Chats"][0] == "write a list"
     task, steps = backflip.history.last_task(app._chat)
     assert task["state"] == "completed" and steps == ["Opened an app", "Typed text", "Clicked"]  # nothing from the screen
+
+
+class Planned:
+    """A provider that only plans and checks."""
+    providers = []
+
+    def __init__(self, *tasks):
+        self.tasks, self.asked = tasks, []
+
+    def decide(self, system, text, image, schema, switch, **more):
+        self.asked.append(text)
+        if "tasks" in schema["properties"]:
+            return {"tasks": [{"agent": agent, "task": task} for agent, task in self.tasks]}
+        return {"done": True, "missing": ""}
+
+
+def test_a_command_with_several_jobs(backflip, slow, monkeypatch):
+    from src.agents import file_agent, research_agent
+    app = backflip.app
+
+    class Files(FakeAgent):
+        pass
+
+    monkeypatch.setattr(file_agent, "FileAgent", Files)
+    monkeypatch.setattr(research_agent.ResearchAgent, "run", lambda self, question, background="": "31 degrees")
+    monkeypatch.setattr(backflip, "provider", Planned(("research", "Weather in Chennai?"), ("files", "Write result 1 in a file"),
+                                                      ("computer", "Open Notepad")))
+    goal = "find the weather, save it in a file and then open Notepad"
+    backflip.on_command(goal)
+    assert pump(backflip, lambda: "✓  Weather" in app.plan.text() and "▶  Write" in app.plan.text() and "○  Open" in app.plan.text())
+    slow.go.release(6)
+    assert idle(backflip) and pump(backflip, lambda: "Completed" in app.status.text())
+    assert app.output.bubbles[-1].text() == "✓ 31 degrees\n✓ It is ready\n✓ It is ready"
+    text, owner, background, results = slow.given[0]
+    assert text == "Write result 1 in a file" and owner == goal and results == ["31 degrees"] and "31 degrees" in background
+    steps = backflip.history.last_task(app._chat)[1]
+    assert steps[:3] == ["Task 1 of 3, Research agent", "Searched the web", "Task 2 of 3, Files agent"]
+
+
+def test_one_job_keeps_the_owners_words_and_it_is_understood(backflip, slow, monkeypatch):
+    planner = Planned(("computer", "Close Notepad"))
+    monkeypatch.setattr(backflip, "provider", planner)
+    slow.go.release(9)
+    backflip.on_command("open Notepad")
+    assert idle(backflip) and slow.given == [("open Notepad",)] and not planner.asked  # no request for a clear job
+    backflip.on_command("open Notepad and write a list")
+    assert idle(backflip) and slow.given[-1] == ("open Notepad and write a list",)
+    backflip.on_command("now close it")
+    assert idle(backflip) and slow.given[-1][:2] == ("Close Notepad", "now close it")
+    assert "write a list" in planner.asked[-1] and "It is ready" in planner.asked[-1]
+
+
+def test_preferences_and_apps_go_to_the_agent(backflip, slow):
+    app = backflip.app
+    app._show_preferences()
+    box = app.preferences
+    box.fields["city"].setText("Chennai")
+    box.fields["more"].setText("my password is tiger")
+    box.save()
+    assert box.isVisible() and "Not everything" in box.hint.text()
+    box.fields["more"].setText("")
+    box.save()
+    assert not box.isVisible()
+    slow.go.release(9)
+    for _ in range(3):
+        backflip.on_command("open Notepad")
+        assert idle(backflip)
+    told = " ".join(backflip.taught("x"))
+    assert "Chennai" in told and "uses most: notepad" in told and "tiger" not in told
+    app._show_preferences()
+    app.preferences.forget.click()
+    app.preferences.close()
+    assert "uses most" not in " ".join(backflip.taught("x"))
 
 
 def test_pause_waits_and_goes_on(backflip, slow):

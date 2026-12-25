@@ -23,14 +23,15 @@ class Researcher:
         self.settings, self.provider, self.memory = settings, provider, memory
         self.count, self._post = count, post
 
-    def look_up(self, question, switch):
-        """Returns the answer as text, and saves it as a note."""
+    def look_up(self, question, switch, rules=RULES, background=""):
+        """Returns the answer as text, and saves it as a note. background helps to understand the question."""
+        asked = f"{question}\n\n{background}".strip()
         try:
-            answer, sources = self._search(question, switch)
+            answer, sources = self._search(asked, switch, rules)
             checked = True
         except (ProviderError, ValueError, KeyError) as error:
             log.warning("research: no web search, using the AI's own knowledge: %s", error)
-            answer = self.provider.decide(RULES, f"Question: {question}", None, SCHEMA, switch).get("answer", "")
+            answer = self.provider.decide(rules, f"Question: {asked}", None, SCHEMA, switch).get("answer", "")
             sources, checked = [], False
         if not answer.strip():
             raise ProviderError("I couldn't find an answer to that.")
@@ -40,13 +41,13 @@ class Researcher:
             return answer + ("\n\nSources: " + ", ".join(sources[:3]) if sources else "")
         return answer + "\n\n(I couldn't search the web, so this is from the AI's own knowledge.)"
 
-    def _search(self, question, switch):
+    def _search(self, question, switch, rules):
         key = os.getenv("GROQ_API_KEY", "").strip()
         if not key:
             raise ProviderError("Searching needs the Groq key.")
         body = {
             "model": self.settings["model"],
-            "messages": [{"role": "system", "content": RULES + "\nEnd with a line 'Sources:' and the full web "
+            "messages": [{"role": "system", "content": rules + "\nEnd with a line 'Sources:' and the full web "
                                                                "addresses of the pages you used."},
                          {"role": "user", "content": question}],
             "tools": [{"type": "browser_search"}], "tool_choice": "required", "max_completion_tokens": 2048,

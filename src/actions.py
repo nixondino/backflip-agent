@@ -147,7 +147,8 @@ def validate(action, seen, apps):
         need(isinstance(action.get("file_id"), int), "file_id is missing. Use find_file first")
         need(kind != "rename" or str(action.get("name") or "").strip(), "name is missing: the new name")
         need(kind != "move" or str(action.get("place") or "").strip(), "place is missing: the folder to move it to")
-    elif kind == "make_folder":
+    elif kind in ("make_folder", "write_file"):
+        need(kind == "make_folder" or isinstance(action.get("text"), str) and action["text"].strip(), "text is missing: what goes in the file")
         need(isinstance(action.get("name"), str) and action["name"].strip(), "name is missing")
         need(isinstance(action.get("place") or "", str), "place must be the name of a folder")
     elif kind == "open_website":

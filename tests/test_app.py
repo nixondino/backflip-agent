@@ -168,7 +168,7 @@ def test_drawing_is_not_covered_by_our_window(backflip, monkeypatch):
     backflip.provider = AI()
     back = []
     monkeypatch.setattr(backflip.app, "bring_back", lambda: back.append(1))
-    backflip.on_command("where is it")
+    backflip.on_command("where is the button")
     assert pump(backflip, lambda: backflip.app.card.window, 10)
     assert pump(backflip, lambda: not backflip.worker.is_alive())
     assert not back
@@ -248,7 +248,7 @@ def test_typing_on_the_pc_does_not_answer_on_the_phone(backflip, monkeypatch):
 
 
 def test_a_shortcut_runs_its_steps_and_stops_at_a_failure(backflip, monkeypatch, tmp_path):
-    import src.agent
+    from src.agents import computer_agent
     from src.shortcuts import Shortcuts
     ran = []
 
@@ -262,7 +262,7 @@ def test_a_shortcut_runs_its_steps_and_stops_at_a_failure(backflip, monkeypatch,
             return f"did {goal}" if self.worked else "You said no, so I stopped there."
 
     sent = connect_phone(backflip, monkeypatch)
-    monkeypatch.setattr(src.agent, "Agent", FakeAgent)
+    monkeypatch.setattr(computer_agent, "Agent", FakeAgent)
     monkeypatch.setattr(backflip, "provider", type("P", (), {"providers": []})())
     monkeypatch.setattr(backflip, "shortcuts", Shortcuts(tmp_path))
     monkeypatch.setattr(backflip, "_apps", dict)

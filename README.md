@@ -2,7 +2,7 @@
 
 A Windows desktop agent. You will give it a voice or text command, and it will look at the screen and use the mouse and keyboard to do the job. The full design is in [PLAN.md](PLAN.md).
 
-**Status: the first version is finished, and part 2 of the plan has started (phase 1 of 6: the new window and the saved history).** It follows typed and spoken commands using Gemini, with Groq as a backup. It can write in chats, attach files, and look things up.
+**Status: the first version is finished, and part 2 of the plan has started (phase 2 of 6: the planner and the team of agents).** It follows typed and spoken commands using Gemini, with Groq as a backup. It can write in chats, attach files, and look things up.
 
 ## Set up
 
@@ -30,6 +30,24 @@ Backflip shrinks to the taskbar while it works and comes back with the result. `
 - **Right:** the current task and its steps, as they happen. **Pause** waits before the next step, and **Resume** goes on. **Stop** ends the task. The small bar at the top of the screen has the same buttons and shows the current step while the window is out of the way.
 
 If the new window cannot open, Backflip uses its first, simpler window. To choose that one yourself, set `window: classic` in `config.yaml`.
+
+### Bigger commands
+
+For a command with several jobs, such as "Find today's weather in Chennai, save it in a text file on my desktop, and then open Notepad", a team works on it:
+
+- The **planner** splits it into tasks, and the window shows the plan on the right.
+- The **research** agent finds facts on the web, the **files** agent works with folders and files, and the **computer** agent does everything on the screen. Later tasks can use the results of earlier ones.
+- The **verifier** checks at the end that nothing was forgotten. When a task fails or something is missing, the planner makes a new plan for the rest, at most twice. A task that is done is not done again.
+
+Every task follows the same rules and asks the same questions. When you say no, it stops there. A clear single job, such as "open Notepad", skips the planner, so it stays fast. Planning and the last check use about 2 extra AI requests.
+
+You can also refer to what was just said in the same chat, such as "now close it". Then your last few messages and answers from the past hour go to the AI, so that it knows what you mean.
+
+The files agent can write new `.txt` and `.md` files. It never changes or replaces a file that is there.
+
+### Preferences
+
+Click **Preferences** to tell Backflip your name, your city, the app you like to write in and the folder for new files. It also counts which apps it opens for you, and uses that when a command is unclear. This is saved in `data/backflip.db`, and goes to the AI with each command. For how to do things, use `Remember: ...` instead.
 
 ### What it saves
 

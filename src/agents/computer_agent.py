@@ -1,4 +1,4 @@
-"""The loop: look, think, act. Built as a LangGraph so each step is separate."""
+"""The computer agent: look, think, act. Built as a LangGraph so each step is separate."""
 import logging
 import os
 import re
@@ -9,16 +9,16 @@ os.environ["LANGCHAIN_TRACING_V2"] = "false"
 
 from langgraph.graph import END, START, StateGraph
 
-from . import commands, screen
-from .actions import BROWSERS, BadAction, CannotDo, Declined, Observation, Refused, validate
-from .providers.base import ProviderError
-from .safety import means_own_chat
+from .. import commands, screen
+from ..actions import BROWSERS, BadAction, CannotDo, Declined, Observation, Refused, validate
+from ..providers.base import ProviderError
+from ..safety import means_own_chat
 
 log = logging.getLogger("backflip")
 
 KINDS = ["click", "double_click", "right_click", "type_text", "press_keys", "scroll", "open_app", "close_app",
          "wait", "draw", "open_chat", "send_message", "reply_for_me", "delete_message", "find_file", "send_file", "attach_file", "look_up", "study",
-         *commands.KINDS, "ask_user", "done"]
+         *(kind for kind in commands.KINDS if kind != "write_file"), "ask_user", "done"]
 SCHEMA = {
     "type": "object",
     "properties": {
@@ -120,7 +120,7 @@ NEEDS = {"type_text": ["text"], "press_keys": ["keys"], "scroll": ["direction", 
          "close_app": ["name"], "open_chat": ["name"], "send_message": ["name", "text"], "reply_for_me": ["name"], "delete_message": ["name"], "find_file": ["name"],
          "attach_file": ["file_id"], "send_file": ["name", "file_id"], "look_up": ["query"], "study": ["query"], "wait": ["seconds"],
          "make_folder": ["name"], "rename": ["file_id", "name"], "move": ["file_id", "place"], "delete": ["file_id"],
-         "open_file": ["file_id"], "open_website": ["url"], "search": ["query"],
+         "open_file": ["file_id"], "write_file": ["name", "text"], "open_website": ["url"], "search": ["query"],
          "ask_user": ["question"], "done": ["summary"]}
 
 
@@ -212,6 +212,20 @@ def picture_optional(seen, state):
     return sum(bool(c.name) for c in seen.controls) >= 8
 
 
+def with_results(action, results):
+    """Puts the result of an earlier task where the model wrote {result 1}, so that it is copied exactly."""
+    if not results or not isinstance(action, dict) or not isinstance(action.get("text"), str):
+        return action
+
+    def fill(found):
+        number = int(found[1])
+        if not 1 <= number <= len(results):
+            raise BadAction(f"There is no result {number}")
+        return results[number - 1]
+
+    return {**action, "text": re.sub(r"\{result (\d+)\}", fill, action["text"])}
+
+
 def describe_screen(seen, note):
     if not seen:
         return f"No window can be used right now ({note}). You can use a direct command, open or close an app, wait, ask or finish."
@@ -221,13 +235,17 @@ def describe_screen(seen, note):
 
 
 class Agent:
+    kinds, rules, sees_screen = KINDS, SYSTEM, True
+
     def __init__(self, hands, provider, ask_text, show, max_steps=25, tools=None):
         self.hands, self.provider = hands, provider
         self.ask_text, self.show, self.max_steps = ask_text, show, max_steps
         self.tools, self.files, self.notes, self.lessons = tools, [], [], []
-        self.kind = ""  # of the step it is on
+        self.action, self.schema = {}, SCHEMA  # the step it is on
+        self.goal, self.background, self.results = "", "", ()
+        self.owner_said_no = False  # or gave no answer to a question
         self.worked = False  # the last goal was reached
-        self.system = SYSTEM.format(apps=", ".join(sorted(hands.apps)))
+        self.system = self.rules.format(apps=", ".join(sorted(hands.apps)))
         graph = StateGraph(State)
         graph.add_node("look", self._look)
         graph.add_node("think", self._think)
@@ -238,9 +256,16 @@ class Agent:
         graph.add_conditional_edges("act", lambda s: END if s.get("reply") else "look")
         self.graph = graph.compile()
 
-    def run(self, goal):
-        """Works on the goal and returns what to tell the user."""
-        self.hands.goal, self.asked_message = goal, False
+    def run(self, goal, owner=None, background="", results=()):
+        """Works on the goal and returns what to tell the user.
+
+        As one of several tasks: owner is the owner's own command, which decides what is allowed,
+        background is what the model should know, and results are the answers of the earlier tasks.
+        """
+        self.goal, self.background, self.results = goal, background, results
+        self.hands.goal, self.asked_message, self.owner_said_no = owner or goal, False, False
+        kinds = [kind for kind in self.kinds if not (owner and kind == "study")]  # that answer would come too late
+        self.schema = {**SCHEMA, "properties": {**SCHEMA["properties"], "action": {"type": "string", "enum": kinds}}}
         self.notes = self.tools.recall(goal) if self.tools else []
         self.lessons = self.tools.taught(goal) if self.tools else []
         state = self.graph.invoke({"goal": goal, "steps": [], "failures": 0, "unchanged": 0, "tried": []},
@@ -251,6 +276,8 @@ class Agent:
     def _look(self, state):
         before = state.get("seen")
         self.hands.switch.between_steps()
+        if not self.sees_screen:
+            return {"seen": None, "worked": None}
         try:
             seen = self.hands.observe()
         except Refused as reason:
@@ -277,8 +304,7 @@ class Agent:
         if len(steps) >= self.max_steps:
             return {"reply": f"I stopped after {self.max_steps} steps without finishing."}
         history = "\n".join(f"{i}. {s}" for i, s in enumerate(steps, 1)) or "none"
-        prompt = (f"Owner's goal: {state['goal']}\n\nSteps so far:\n{history}\n\n"
-                  f"{self._open_apps()}\n\n{describe_screen(seen, 'the active window is off limits or not an app')}")
+        prompt = f"Owner's goal: {state['goal']}\n{self.background}\nSteps so far:\n{history}\n\n{self._surroundings(seen)}"
         if self.lessons:
             prompt += "\n\nLessons from the owner, in the owner's own words:\n" + "\n".join(f"- {t}" for t in self.lessons)
         if self.notes:
@@ -287,7 +313,7 @@ class Agent:
             prompt += (f"\n\nYour last {state['unchanged']} steps changed nothing. "
                        "Try a clearly different way, or use ask_user.")
         optional = picture_optional(seen, state)
-        complaint, schema, asked = "", SCHEMA, False
+        complaint, schema, asked = "", self.schema, False
         stuck = {"hard": True} if state["failures"] or state["unchanged"] else {}
         for _ in range(4):
             action = None
@@ -296,7 +322,9 @@ class Agent:
                 action = self.provider.decide(self.system, prompt + complaint,
                                               seen.image if seen else None, schema, self.hands.switch,
                                               picture_optional=optional, **stuck)
-                action = self._ask_for_message(action)
+                action = self._ask_for_message(with_results(action, self.results))
+                if isinstance(action, dict) and action.get("action") not in self.schema["properties"]["action"]["enum"]:
+                    raise BadAction("That action can't be used for this")
                 validate(action, seen or Observation(None), self.hands.apps)
                 if state["tried"].count(_essence(action)) >= 2:
                     raise Repeated("That was tried twice and changed nothing, so choose something else")
@@ -310,7 +338,7 @@ class Agent:
                 return {"action": action}
             except (BadAction, ValueError) as error:
                 log.warning("agent: bad answer: %s", error)
-                problem, schema = error, complete(SCHEMA, action)
+                problem, schema = error, complete(self.schema, action)
                 complaint = f"\n\nYour last answer was not usable: {error}. Answer again."
         if isinstance(problem, Repeated):
             return {"reply": "I got stuck, because I kept coming back to a step that changed nothing. "
@@ -327,7 +355,7 @@ class Agent:
                  {k: v for k, v in action.items() if k in ("action", "control_id", "x", "y", "keys", "name", "risk")})
         if kind == "done":
             if not (self.hands.draft or self.hands.attached):
-                if (state["steps"] and ONLY_LOOKED not in state["steps"] and TO_DO.search(self.hands.goal)
+                if (state["steps"] and ONLY_LOOKED not in state["steps"] and TO_DO.search(self.goal)
                         and not any(map(_had_effect, state["steps"]))):
                     log.info("agent: said done, but did nothing yet")
                     return {"steps": [*state["steps"], ONLY_LOOKED]}
@@ -336,14 +364,16 @@ class Agent:
             if UNSENT in state["steps"]:
                 return {"reply": "It is in the chat box, but I have not sent it.", "worked_out": True}
             return {"steps": [*state["steps"], UNSENT]}
-        self.kind = kind
+        self.action = action
         self.show(action.get("reason") or kind)
         step = _summary(action, state["seen"])
         if kind == "ask_user":
             answer = self.ask_text(action["question"])
             self.hands.switch.check()
             self.hands.goal += f"\n{answer or ''}"
+            self.goal += f"\n{answer or ''}"
             if not answer:
+                self.owner_said_no = True
                 return {"reply": "I needed an answer to go on, so I stopped."}
             if state["seen"]:
                 self.hands.system.focus(state["seen"].window)  # the popup took the front
@@ -388,6 +418,7 @@ class Agent:
                         return {"reply": f"I sent the message to {who}.", "worked_out": True}
                     step += " It is sent. If nothing else is left to do, use done now."
         except Declined:
+            self.owner_said_no = True
             return {"reply": "You said no, so I stopped there."}
         except CannotDo as reason:
             log.info("agent: cannot do it: %s", reason)
@@ -406,7 +437,7 @@ class Agent:
         """The model likes to make up a message, such as "hi", when the owner did not say what to send."""
         who = str(action.get("name") or "") if isinstance(action, dict) else ""
         if (not who or action.get("action") != "send_message" or self.asked_message
-                or not message_missing(self.hands.goal, who)):
+                or not message_missing(self.goal, who)):
             return action
         self.asked_message = True
         log.info("agent: the owner did not say what to send, so ask")
@@ -422,8 +453,8 @@ class Agent:
         """Looks at the real result before telling the owner that it worked."""
         seen, steps = state["seen"], state["steps"]
         history = "\n".join(f"{i}. {s}" for i, s in enumerate(steps, 1)) or "none, it did nothing"
-        prompt = (f"Owner's goal: {state['goal']}\n\nSteps it took:\n{history}\n\nIt says: {summary}\n\n"
-                  f"{self._open_apps()}\n\n{describe_screen(seen, 'the active window is off limits or not an app')}")
+        prompt = (f"Owner's goal: {state['goal']}\n{self.background}\nSteps it took:\n{history}\n\nIt says: {summary}\n\n"
+                  f"{self._surroundings(seen)}")
         try:
             answer = self.provider.decide(CHECKER, prompt, seen.image if seen else None, CHECK, self.hands.switch)
             done, why = answer["done"], str(answer.get("why", ""))[:300]
@@ -436,6 +467,10 @@ class Agent:
         if any(s.startswith("done NOT DONE") for s in steps):
             return {"reply": f"I don't think that worked. {why}"}
         return {"steps": [*steps, f"done NOT DONE: a check says it is not finished: {why}"]}
+
+    def _surroundings(self, seen):
+        return (f"{self._open_apps()}\n\n"
+                f"{describe_screen(seen, 'the active window is off limits or not an app')}")
 
     def _open_apps(self):
         return f"Apps with an open window: {', '.join(self.hands.open_apps()) or 'none'}"
@@ -451,7 +486,7 @@ def _summary(action, seen):
                "wait": "seconds", "ask_user": "question",
                "open_chat": "name", "send_message": "name", "reply_for_me": "name", "delete_message": "name", "find_file": "name", "attach_file": "file_id", "send_file": "name", "look_up": "query", "study": "query",
                "make_folder": "name", "rename": "name", "move": "place", "delete": "file_id", "open_file": "file_id",
-               "open_website": "url", "search": "query"}
+               "open_website": "url", "search": "query", "write_file": "name"}
     if kind == "volume":
         return "volume."
     return f"{kind} {action[details[kind]]!r}."

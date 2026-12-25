@@ -15,11 +15,12 @@ from urllib.parse import quote_plus, urlsplit
 import pyautogui
 
 from .files import SKIPPED_FOLDERS, is_secret
+from .lessons import SECRET
 from .safety import _is_card_number
 from .windows import ON_WINDOWS
 
 log = logging.getLogger("backflip")
-KINDS = ("make_folder", "rename", "move", "delete", "open_file", "open_website", "search", "volume")
+KINDS = ("make_folder", "rename", "move", "delete", "open_file", "write_file", "open_website", "search", "volume")
 USES_FILE = ("rename", "move", "delete", "open_file")
 SITES = {
     "google": "https://www.google.com/search?q=", "images": "https://www.google.com/search?udm=2&q=",
@@ -107,6 +108,8 @@ class Commands:
             note = getattr(self, f"_{kind}")(action, path)
         except ValueError as error:
             raise hands.Refused(str(error)) from error
+        except FileExistsError as error:
+            raise hands.Refused("A file with that name is already there, and I don't replace files. Choose another name") from error
         except PermissionError as error:
             raise hands.Refused("Windows did not allow that. The file may be open in another program") from error
         except OSError as error:
@@ -171,6 +174,18 @@ class Commands:
             raise ValueError(f"{self.where(path)} is already there")
         path.mkdir()
         return f"I made the folder {self.where(path)}."
+
+    def _write_file(self, action, _):
+        """Makes a new text file. It never changes one that is there."""
+        name, text = self._name(action["name"]), action["text"].strip() + "\n"
+        if not name.lower().endswith((".txt", ".md")):
+            name += ".txt"
+        if is_secret(name) or _is_card_number(text) or SECRET.search(text):
+            raise ValueError("I don't write passwords, codes or card numbers in files")
+        path = self._place(action.get("place") or "documents") / self._name(name)
+        with open(path, "x", encoding="utf-8") as file:  # x: only if it is not there yet
+            file.write(text)
+        return f"I wrote {self.where(path)}, with {len(text.split())} words."
 
     def _rename(self, action, path):
         name = self._name(action["name"])

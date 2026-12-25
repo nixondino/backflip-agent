@@ -11,10 +11,11 @@ from PySide6.QtWidgets import (QApplication, QFrame, QHBoxLayout, QLineEdit, QMa
                                QVBoxLayout, QWidget)
 
 from ..config import ICON
+from ..database.database import PREFERENCES, short
 from ..windows import bring_forward
 from .chat import Conversation
 from .components import ACCENT, GOOD, MUTED, STYLE, WARN, button, label, set_look
-from .popups import Bar, Card, Drawing, Question
+from .popups import Bar, Card, Drawing, Preferences, Question
 from .questions import COMPLETED, EXECUTING, IDLE, PAUSED, PLANNING, Questions
 
 COLOURS = {IDLE: MUTED, PLANNING: ACCENT, EXECUTING: ACCENT, PAUSED: WARN, COMPLETED: GOOD}
@@ -43,9 +44,10 @@ class App(Questions):
         self.on_command, self.on_stop, self.on_test, self.on_pause = on_command, on_stop, on_test, on_pause
         self.confirm_timeout, self.history = confirm_timeout, history
         self._queue, self._confirm = queue.Queue(), None
+        self.preferences = None
         self._project = None  # where the next new chat goes
         self._task_chat = None  # the chat of the task that runs now
-        self._live_steps, self._live_goal, self._active = [], "", None
+        self._live_steps, self._live_goal, self._live_plan, self._active = [], "", [], None
 
         self.qt = QApplication.instance() or QApplication(sys.argv[:1])
         self.qt.setStyleSheet(STYLE)
@@ -99,6 +101,7 @@ class App(Questions):
         rows.addWidget(self.tree, 1)
         self.phone = button("Phone", on_phone, tip="Control Backflip from your phone")
         rows.addWidget(self.phone)
+        rows.addWidget(button("Preferences", self._show_preferences))
         tests = button("Tests")
         menu = QMenu(tests)
         for name, words in TESTS:
@@ -145,11 +148,13 @@ class App(Questions):
         rows.setSpacing(8)
         self.task_title = label("Current task", "heading")
         self.goal = label(wrap=True)
+        self.plan = label(name="plan", wrap=True)
         self.steps = Conversation(from_top=True)
         self.steps.rows.setContentsMargins(0, 4, 8, 4)
         self.steps.rows.setSpacing(7)
         rows.addWidget(self.task_title)
         rows.addWidget(self.goal)
+        rows.addWidget(self.plan)
         rows.addWidget(self.steps, 1)
         row = QHBoxLayout()
         self.pause = button("Pause", self._pause, tip="Waits before the next step")
@@ -181,6 +186,9 @@ class App(Questions):
 
     def step(self, text):
         self.run_on_ui(self._step, text)
+
+    def show_plan(self, tasks):
+        self.run_on_ui(self._show_plan, tasks)
 
     def set_status(self, state):
         self.state = state
@@ -293,7 +301,7 @@ class App(Questions):
 
     # ---- the current task ----
     def _begin_task(self, goal, chat):
-        self._task_chat, self._live_goal, self._live_steps = chat, goal, []
+        self._task_chat, self._live_goal, self._live_steps, self._live_plan = chat, goal, [], []
         if chat == self._chat:
             self._show_task(goal, [], "Current task")
 
@@ -302,6 +310,23 @@ class App(Questions):
         if self._task_chat == self._chat:
             self._add_step(text, len(self._live_steps))
 
+    def _show_plan(self, tasks):
+        self._live_plan = tasks
+        if self._task_chat == self._chat:
+            self._draw_plan(tasks)
+
+    def _draw_plan(self, tasks):
+        marks = {"done": "✓", "failed": "✗", "working": "▶", "waiting": "○"}
+        self.plan.setText("\n".join(f"{marks[state]}  {short(text, 70)}  ({agent})" for agent, text, state in tasks))
+        self.plan.setVisible(len(tasks) > 1)
+
+    def _show_preferences(self):
+        self.preferences = Preferences({name: words for name, (words, _) in PREFERENCES.items()}, self.history.preferences(),
+                                       [row["name"] for row in self.history.top_apps()], self.history.save_preferences,
+                                       self.history.forget_apps)
+        self.preferences.show()
+        self.preferences.activateWindow()
+
     def _add_step(self, text, number):
         self.steps.add(f"{number}.  {text}", "note")
 
@@ -309,6 +334,7 @@ class App(Questions):
         self.task_title.setText(title)
         self.goal.setText(goal if len(goal) < 200 else goal[:200] + "…")
         self.goal.setVisible(bool(goal))
+        self._draw_plan(())
         self.steps.clear()
         for number, text in enumerate(steps, 1):
             self._add_step(text, number)
@@ -360,6 +386,7 @@ class App(Questions):
             self.output.add(message["text"], message["who"])
         if chat == self._task_chat:
             self._show_task(self._live_goal, self._live_steps)
+            self._draw_plan(self._live_plan)
         else:
             task, steps = self.history.last_task(chat)
             self._show_task(task["goal"] if task else "", steps, f"Last task: {ENDINGS[task['state']]}" if task else "Current task")
@@ -458,6 +485,8 @@ class App(Questions):
         self.on_stop()
         self._cancel_confirm()
         self.card.close()
+        if self.preferences:
+            self.preferences.close()
         self.bar.hide()
         self.qt.quit()
 

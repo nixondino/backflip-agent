@@ -167,6 +167,47 @@ class Question(QWidget):
         self.answer(False)
 
 
+class Preferences(QWidget):
+    """What the owner likes. save(values) returns the names of the ones that were refused."""
+
+    def __init__(self, fields, values, apps, save, forget_apps):
+        super().__init__(None, Qt.Window | Qt.WindowTitleHint | Qt.WindowCloseButtonHint | Qt.CustomizeWindowHint)
+        self.setObjectName("question")
+        self.setAttribute(Qt.WA_StyledBackground)
+        self.setWindowTitle("Backflip preferences")
+        self.fields, self._save = {}, save
+        rows = QVBoxLayout(self)
+        rows.setContentsMargins(24, 20, 24, 20)
+        rows.setSpacing(6)
+        for name, words in fields.items():
+            rows.addWidget(label(words))
+            box = self.fields[name] = QLineEdit(values.get(name, ""))
+            box.setMinimumWidth(420)
+            box.returnPressed.connect(self.save)
+            rows.addWidget(box)
+            rows.addSpacing(6)
+        self.apps = label("Apps you use most with Backflip: " + (", ".join(apps) or "none yet"), "muted", wrap=True)
+        rows.addWidget(self.apps)
+        self.hint = label("Everything here is saved on this PC, and goes to the AI with your commands.", "muted", wrap=True)
+        rows.addWidget(self.hint)
+        row = QHBoxLayout()
+        self.forget = button("Forget my apps", lambda: (forget_apps(), self.apps.setText("I forgot which apps you use.")))
+        self.forget.setEnabled(bool(apps))
+        row.addWidget(self.forget)
+        row.addStretch(1)
+        row.addWidget(button("Cancel", self.close))
+        row.addWidget(button("Save", self.save, "main"))
+        rows.addLayout(row)
+
+    def save(self):
+        refused = self._save({name: box.text() for name, box in self.fields.items()})
+        if refused:
+            self.hint.setText("Not everything was saved: something looks like a password, code or card number.")
+            self.fields[refused[0]].setFocus()
+        else:
+            self.close()
+
+
 class _ByHand(QObject):
     """Notices that the user clicked in the box or started typing."""
 

@@ -26,6 +26,11 @@ class Questions:
     def step(self, text):
         self.say(f"  {text}")
 
+    def show_plan(self, tasks):
+        """tasks is a list of (agent, text, state). It is called again each time a state changes."""
+        if all(state == "waiting" for _, _, state in tasks) and len(tasks) > 1:
+            self.say("Plan:\n" + "\n".join(f"{i}. {text} ({agent})" for i, (agent, text, _) in enumerate(tasks, 1)))
+
     def set_pausing(self, on):
         pass
 

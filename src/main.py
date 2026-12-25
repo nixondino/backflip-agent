@@ -7,8 +7,9 @@ import time
 
 from . import files
 from .apps import start_menu
+from .core.planner import AGENTS, Planner, may_need_a_plan, own_words, refers_back
 from .config import keys_present, load_config, setup_logging
-from .database.database import History
+from .database.database import PREFERENCES, History
 from .hotkey import listen, listen_while_held
 from .lessons import Lessons
 from .memory import Memory
@@ -29,7 +30,7 @@ STEP_NAMES = {
     "wait": "Waited", "ask_user": "Asked you something", "open_chat": "Opened a chat", "send_message": "Wrote a message",
     "delete_message": "Deleted a message", "reply_for_me": "Answered messages", "find_file": "Looked for a file",
     "attach_file": "Attached a file", "send_file": "Sent a file", "make_folder": "Made a folder", "rename": "Renamed something",
-    "move": "Moved something", "open_file": "Opened a file", "delete": "Deleted something", "open_website": "Opened a website",
+    "move": "Moved something", "open_file": "Opened a file", "write_file": "Wrote a file", "delete": "Deleted something", "open_website": "Opened a website",
     "search": "Searched", "volume": "Changed the volume", "look_up": "Looked something up", "study": "Studied something",
     "draw": "Drew on the screen",
 }
@@ -370,7 +371,13 @@ class Backflip:
         return self.memory.recall(goal)
 
     def taught(self, goal):
-        return self.lessons.recall(goal)
+        return [*self._about_owner(), *self.lessons.recall(goal)]
+
+    def _about_owner(self):
+        """The preferences and the most used apps, as sentences for the AI."""
+        saved, apps = self.history.preferences(), self.history.top_apps()
+        lines = [sentence.format(saved[name]) for name, (_, sentence) in PREFERENCES.items() if saved.get(name)]
+        return lines + ([f"The apps the owner uses most: {', '.join(row['name'] for row in apps)}."] if apps else [])
 
     def find_file(self, name):
         return files.find(name, self.config["files"]["folders"])
@@ -512,7 +519,7 @@ class Backflip:
         """Does what the user asked. In a test run, the trial answers the questions instead of the user."""
         if trial:
             return self._carry_out(goal, trial)[0]
-        words = goal.split("\n(The owner's own words")[0]
+        words = own_words(goal)
         task = self.history.start_task(self.chat, words, "phone" if self.from_phone else "PC") if self.chat else None
         self.app.begin_task(words, self.chat)
         self.app.set_status(PLANNING)
@@ -542,7 +549,7 @@ class Backflip:
             name, steps = self.shortcuts.find(goal) or (None, [goal])
         self.app.set_active("Getting ready  ·  Ctrl+Alt+Q stops")
         from .actions import Hands
-        from .agent import Agent
+        from .agents.computer_agent import Agent
         if not self.provider:
             keys_present()  # reads .env again, in case a key was just added
             self.provider = make_provider(self.config, self.usage.count, self.app.say)
@@ -552,8 +559,11 @@ class Backflip:
         def show(step):
             self.app.set_status(EXECUTING)
             self.app.step(step)
+            kind = agent.action["action"]
             if task:
-                self.history.add_step(task, STEP_NAMES.get(agent.kind, agent.kind))
+                self.history.add_step(task, STEP_NAMES.get(kind, kind))
+            if kind == "open_app":
+                self.history.count_app(agent.action["name"].strip().lower())
             self.app.set_active(f"{step[:70]}  ·  Ctrl+Alt+Q stops")
 
         drawings = []
@@ -564,21 +574,31 @@ class Backflip:
 
         apps = self._apps()
 
-        def run(goal):
-            """Does one command. Returns (the reply, whether it worked)."""
-            nonlocal agent
-            hands = Hands(self.switch, self.blocklist, trial.ask if trial else self.ask_carefully, apps, draw=draw,
-                          move_banner=self.app.move_banner, ask_aloud=None if trial else self.ask_aloud,
-                          one_window=self.config["one_window"])
-            agent = Agent(hands, self.provider, trial.ask_text if trial else self.ask_text_aloud, show,
-                          self.config["ai"]["max_steps"], self)
-            return agent.run(goal), agent.worked
+        def new_hands():
+            return Hands(self.switch, self.blocklist, trial.ask if trial else self.ask_carefully, apps, draw=draw,
+                         move_banner=self.app.move_banner, ask_aloud=None if trial else self.ask_aloud,
+                         one_window=self.config["one_window"])
 
-        window = active_window()
-        in_the_way = not window or window.pid == os.getpid()
-        if in_the_way:
-            self.app.minimise()
-        try:
+        def new_agent(kind, hands):
+            nonlocal agent
+            agent = kind(hands, self.provider, trial.ask_text if trial else self.ask_text_aloud, show,
+                         self.config["ai"]["max_steps"], self)
+            return agent
+
+        def run(goal):
+            """Does one command on the screen. Returns (the reply, whether it worked)."""
+            make_room()
+            return new_agent(Agent, new_hands()).run(goal), agent.worked
+
+        minimised = False
+
+        def make_room():
+            """The agent works in the user's own window, so ours goes to the taskbar if it is in front."""
+            nonlocal minimised
+            window = active_window()
+            if not window or window.pid == os.getpid():
+                minimised = True
+                self.app.minimise()
             for turn in range(20):  # wait up to 2 seconds for the user's own window to come forward
                 self.switch.sleep(0.1)
                 if turn == 5:
@@ -586,14 +606,83 @@ class Backflip:
                 window = active_window()
                 if window and window.pid != os.getpid():
                     break
-            reply, worked = self._run_steps(name, steps, run) if name else run(goal)
+
+        try:
+            plan = None if trial or name else self._plan(goal)
+            if name:
+                reply, worked = self._run_steps(name, steps, run)
+            elif plan:
+                reply, worked = self._run_plan(goal, plan, task, new_agent, new_hands, make_room)
+            else:
+                reply, worked = run(goal)
             if drawings:
                 self.app.show_reply(reply)
             return f"Backflip: {reply}", worked
         finally:
-            if in_the_way and not drawings and not trial:  # our window would cover what was marked
+            if minimised and not drawings and not trial:  # our window would cover what was marked
                 self.app.bring_back()
             self.app.set_note(self.usage.text())
+
+    def _plan(self, goal):
+        """The tasks for a command with several jobs, or None when one agent on the screen can do it all."""
+        earlier = []
+        if self.chat and refers_back(goal):  # "it" can mean something from the last hour of this chat
+            said = [m for m in self.history.messages(self.chat, 7)[:-1] if time.time() - m["at"] < 3600]
+            earlier = [("Backflip" if m["who"] == "backflip" else "Owner", m["text"]) for m in said]
+        if not earlier and not may_need_a_plan(goal):
+            return None
+        self.app.set_active("Planning  ·  Ctrl+Alt+Q stops")
+        try:
+            tasks = Planner(self.provider, self.switch, self.taught(goal)).plan(goal, earlier)
+        except ValueError as error:
+            self.log.warning("planner: %s, so the computer agent gets the whole command", error)
+            return None
+        self.log.info("planner: %s", [task.agent for task in tasks])
+        if len(tasks) == 1 and tasks[0].agent == "computer" and not earlier:
+            return None  # the owner's own words are better than the planner's
+        return tasks
+
+    def _run_plan(self, goal, plan, saved, new_agent, new_hands, make_room):
+        """Gives each task to its agent. Returns (the reply, whether everything was done)."""
+        from .agents.computer_agent import Agent
+        from .agents.file_agent import FileAgent
+        from .agents.research_agent import ResearchAgent
+        from .core.executor import Team
+        from .core.verifier import Verifier
+        hands = new_hands()  # one for all screen tasks, so that it knows what it has sent already
+        begun = []
+
+        def show(tasks):
+            self.app.show_plan([(AGENTS[t.agent], t.text, t.state) for t in tasks])
+            for number, task in enumerate(tasks, 1):
+                if task.state == "working" and task not in begun:
+                    begun.append(task)
+                    if len(tasks) > 1:
+                        line = f"Task {number} of {len(tasks)}, {AGENTS[task.agent]} agent"
+                        self.app.step(line)
+                        if saved:
+                            self.history.add_step(saved, line)
+
+        def on_screen(text, background, results):
+            make_room()
+            agent = new_agent(Agent, hands)
+            return agent.run(text, goal, background, results), agent.worked, agent.owner_said_no
+
+        def in_files(text, background, results):
+            agent = new_agent(FileAgent, new_hands())
+            return agent.run(text, goal, background, results), agent.worked, agent.owner_said_no
+
+        def on_the_web(text, background, results):
+            self.app.set_status(EXECUTING)
+            self.app.step("Searching the web")
+            self.app.set_active("Searching the web  ·  Ctrl+Alt+Q stops")
+            if saved:
+                self.history.add_step(saved, "Searched the web")
+            return ResearchAgent(self._researcher(), self.switch).run(text, background if results else ""), True, False
+
+        agents = {"computer": on_screen, "files": in_files, "research": on_the_web}
+        planner = Planner(self.provider, self.switch, self.taught(goal))
+        return Team(planner, Verifier(self.provider, self.switch), agents, self.switch, show).run(goal, plan)
 
     def _run_steps(self, name, steps, run):
         """Runs a shortcut. A step can need the one before it, so it stops at the first that does not work."""
@@ -651,7 +740,7 @@ class Backflip:
 
     def _test_groq(self):
         from PIL import Image
-        from .agent import SCHEMA
+        from .agents.computer_agent import SCHEMA
         from .providers.groq import Groq
         keys_present()
         groq = Groq(self.config["ai"]["groq"]["models"], self.usage.count)
@@ -698,7 +787,9 @@ class Backflip:
 
 def check():
     """Used after building Backflip.exe: loads every part and opens the window for a moment."""
-    from . import agent, controls, practice, voice  # noqa: F401
+    from . import controls, practice, voice  # noqa: F401
+    from .agents import file_agent, research_agent  # noqa: F401
+    from .core import executor, verifier  # noqa: F401
     from .providers import gemini, groq  # noqa: F401
     if ON_WINDOWS:
         import sounddevice

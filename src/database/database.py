@@ -13,6 +13,14 @@ from ..lessons import SECRET
 from ..safety import _is_card_number
 
 PATH = ROOT / "data" / "backflip.db"
+# name: (what the window calls it, how the AI is told)
+PREFERENCES = {
+    "name": ("Your name", "The owner's name is {}."),
+    "city": ("Your city, for weather and places", "The owner's city is {}. Use it for weather and places when no other place is named."),
+    "writing": ("App you like to write in", "When the owner wants to write or note something and names no app or file, use {}."),
+    "folder": ("Folder for new files", "New files go in the folder {}, when the owner names no other place."),
+    "more": ("Anything else it should know", "The owner also says: {}"),
+}
 LEFT_OUT = "(Not saved, because it looked like a password, code or card number.)"
 log = logging.getLogger("backflip")
 
@@ -27,6 +35,8 @@ create table if not exists tasks (id integer primary key, goal text not null, so
     chat_id integer not null references chats(id) on delete cascade);
 create table if not exists steps (id integer primary key, text text not null, at real not null,
     task_id integer not null references tasks(id) on delete cascade);
+create table if not exists preferences (name text primary key, value text not null);
+create table if not exists apps (name text primary key, times integer not null, last real not null);
 create index if not exists messages_of_chat on messages(chat_id);
 create index if not exists tasks_of_chat on tasks(chat_id);
 create index if not exists steps_of_task on steps(task_id);
@@ -145,3 +155,31 @@ class History:
         if not found:
             return None, []
         return found[0], [row["text"] for row in self._get("select text from steps where task_id = ? order by id", found[0]["id"])]
+
+    # ---- about the owner ----
+    def preferences(self):
+        return {row["name"]: row["value"] for row in self._get("select * from preferences")}
+
+    def save_preferences(self, values):
+        """Returns the names of the ones that were refused, because they look like a password or card number."""
+        refused = []
+        for name, value in values.items():
+            value = " ".join(value.split())[:300]
+            if safe(value) == LEFT_OUT:
+                refused.append(name)
+            elif value:
+                self._do("insert into preferences values (?, ?) on conflict (name) do update set value = excluded.value", name, value)
+            else:
+                self._do("delete from preferences where name = ?", name)
+        return refused
+
+    def count_app(self, name):
+        self._do("insert into apps values (?, 1, ?) on conflict (name) do update set times = times + 1, last = excluded.last",
+                 name, time.time())
+
+    def top_apps(self, limit=5):
+        """The apps that were opened at least three times, the most used first."""
+        return self._get("select * from apps where times >= 3 order by times desc, last desc limit ?", limit)
+
+    def forget_apps(self):
+        self._do("delete from apps")

@@ -11,7 +11,7 @@ from PIL import Image
 
 pytest.importorskip("pyautogui", exc_type=Exception)
 from src.actions import CannotDo, Declined, Observation, Refused
-from src.agent import CHECK, SCHEMA, Agent, message_missing
+from src.agents.computer_agent import CHECK, SCHEMA, Agent, message_missing
 from src.config import load_config
 from src.controls import Control
 from src.providers import ProviderError, base, gemini, groq, make_provider
@@ -57,6 +57,7 @@ class FakeHands:
         if self.error:
             raise self.error
         self.done.append(action["action"])
+        self.last = action
 
 
 class FakeAI:
@@ -654,3 +655,18 @@ def test_a_step_chosen_before_a_pause_is_not_done_after_it():
     ai = AI(CLICK, CLICK, DONE)
     Agent(hands, ai, lambda q: "", lambda s: None, 6).run("test goal")
     assert len(hands.done) == 1  # the first click was dropped, and it looked again
+
+
+def test_as_one_of_several_tasks():
+    ai, hands = FakeAI(step("type_text", text="Price: {result 1}"), DONE), FakeHands()
+    agent = Agent(hands, ai, lambda q: "", lambda s: None, 5, FakeTools())
+    agent.run("Write result 1 in Notepad", "find the price and write it in Notepad", "Task 2 of 2", ["5 rupees"])
+    assert hands.last["text"] == "Price: 5 rupees" and hands.goal == "find the price and write it in Notepad"
+    assert "Task 2 of 2" in ai.prompts[0] and "study" not in ai.schemas[0]["properties"]["action"]["enum"]
+    assert "write_file" not in SCHEMA["properties"]["action"]["enum"]
+
+
+def test_it_says_when_the_owner_said_no():
+    agent = Agent(FakeHands(Declined("no")), FakeAI(CLICK), lambda q: "", lambda s: None, 5)
+    agent.run("x")
+    assert agent.owner_said_no
